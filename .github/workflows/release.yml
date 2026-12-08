@@ -1,5 +1,5 @@
 name: Signed release
-# Builds the Linux release files and signs them without a stored key (Sigstore keyless, through
+# Builds the Linux and Windows release files and signs them without a stored key (Sigstore keyless, through
 # the workflow's GitHub OIDC identity), plus a GitHub build attestation.
 # - Tag `v*` pushed by the maintainer: build, sign, attest and open a *draft* release. The
 #   maintainer reviews and publishes it; this workflow never publishes on its own.
@@ -13,12 +13,8 @@ on:
 permissions:
   contents: read
 jobs:
-  linux:
+  build-linux:
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write # draft release (tag runs only)
-      id-token: write # Sigstore and attestation signing identity
-      attestations: write
     env:
       DIST: dist
     steps:
@@ -43,8 +39,61 @@ jobs:
           tar -C "$DIST" -czf "$DIST/$name.tar.gz" "$name"
           rm -r "$DIST/$name"
           cp target/herdctrl@herdctrl.local.shell-extension.zip "$DIST/"
-          cp install.sh update.sh "$DIST/"
-          (cd "$DIST" && sha256sum -- *.tar.gz *.zip install.sh update.sh > SHA256SUMS)
+          ls -l "$DIST"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux
+          path: ${{ env.DIST }}/
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      DIST: dist
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Tag matches Cargo.toml version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 --locked | python -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version $version"; exit 1; }
+      - run: cargo build --release --locked
+      - name: Package
+        run: |
+          name="herdctrl-${GITHUB_REF_NAME//\//-}-windows-x86_64"
+          mkdir -p "$DIST/$name"
+          cp target/release/herdctrl.exe install.ps1 README.md LICENSE "$DIST/$name/"
+          cp assets/HerdCtrl-Iconset/herdctrl.ico "$DIST/$name/"
+          pwsh -NoProfile -Command "Compress-Archive -Path '$DIST/$name' -DestinationPath '$DIST/$name.zip'"
+          rm -r "$DIST/$name"
+          ls -l "$DIST"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: ${{ env.DIST }}/
+  release:
+    runs-on: ubuntu-24.04
+    needs: [build-linux, build-windows]
+    permissions:
+      contents: write # draft release (tag runs only)
+      id-token: write # Sigstore and attestation signing identity
+      attestations: write
+    env:
+      DIST: dist
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: ${{ env.DIST }}
+      - name: Checksums
+        run: |
+          cp install.sh update.sh install.ps1 "$DIST/"
+          (cd "$DIST" && sha256sum -- *.tar.gz *.zip install.sh update.sh install.ps1 > SHA256SUMS)
           cat "$DIST/SHA256SUMS"
       - uses: sigstore/cosign-installer@v3
       - name: Sign checksums (Sigstore keyless)
@@ -73,8 +122,9 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
             --title "HerdCtrl $GITHUB_REF_NAME" \
-            --notes "Signed Linux build. Verify before use: see docs/manual.md#verify-a-download.
+            --notes "Signed Linux and Windows builds. Verify before use: see docs/manual.md#verify-a-download.
 
-          Install or update: \`curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh | bash\`
-          Update later: \`herdctrl-update\`" \
+          Linux, install or update: \`curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh | bash\`
+          Linux, update later: \`herdctrl-update\`
+          Windows (PowerShell), install or update: \`irm https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.ps1 | iex\`" \
             "$DIST"/*
