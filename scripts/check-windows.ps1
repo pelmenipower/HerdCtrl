@@ -397,7 +397,7 @@ try {
     if ($sorted.Count % 2) { $median = $sorted[$mid] } else { $median = ($sorted[$mid - 1] + $sorted[$mid]) / 2 }
     $report['samples'] = $samples
     $report['median_visible_window_ms'] = $median
-    $report['max_working_set_kib'] = ($samples | Measure-Object -Property working_set_kib -Maximum).Maximum
+    $report['max_working_set_kib'] = ($samples | ForEach-Object { $_.working_set_kib } | Measure-Object -Maximum).Maximum
     if ($tray.Process.HasExited) { throw 'The tray exited while the editor ran' }
     $report['tray_survived_editor_runs'] = 'passed'
     $report['tray_stop_event_ms'] = Stop-IsolatedTray $tray
