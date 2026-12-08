@@ -414,7 +414,8 @@ try {
 
 function Invoke-TerminalProbe {
     $results = @()
-    $variants = @(@{ Name = 'cmd.exe'; LocalAppData = (Join-Path $root 'probe-localappdata-cmd') })
+    # default: the launcher's own default terminal (conhost.exe), no hidden wt.exe alias.
+    $variants = @(@{ Name = 'default'; LocalAppData = $null })
     $wtAlias = Get-ChildItem -LiteralPath (Join-Path $savedEnv['LOCALAPPDATA'] 'Microsoft\WindowsApps') -Filter 'wt.exe' -Force -ErrorAction SilentlyContinue
     if ($wtAlias) { $variants = @(@{ Name = 'wt.exe'; LocalAppData = $null }) + $variants }
     else { $results += [ordered]@{ terminal = 'wt.exe'; skipped = 'no wt.exe app execution alias for this user' } }
@@ -427,7 +428,6 @@ function Invoke-TerminalProbe {
         New-Item -ItemType Directory -Path $config -Force | Out-Null
         if ($variant.LocalAppData) { New-Item -ItemType Directory -Path $variant.LocalAppData -Force | Out-Null }
         $regRoot = 'Software\HerdCtrlTest\' + [Guid]::NewGuid().ToString('N')
-        # cmd.exe variant: hide the wt.exe alias (the launcher looks below LOCALAPPDATA).
         Set-Isolation $config $regRoot $variant.LocalAppData
         $views = @()
         foreach ($s in $scripts) {
@@ -444,33 +444,41 @@ function Invoke-TerminalProbe {
                 $before = @{}
                 foreach ($w in [HerdNative]::Windows()) { $before[$w.Hwnd] = $true }
                 Send-Hotkey $s.Key
+                # Owner and ancestry are recorded when a window first appears: the probe
+                # command exits after a few seconds and takes its process with it.
                 $seen = @{}
                 $deadline = [DateTime]::UtcNow.AddSeconds(12)
                 while ([DateTime]::UtcNow -lt $deadline) {
                     foreach ($w in [HerdNative]::Windows()) {
-                        if (-not $before.ContainsKey($w.Hwnd) -and $w.Title -and -not $seen.ContainsKey($w.Hwnd)) { $seen[$w.Hwnd] = $w }
+                        if ($before.ContainsKey($w.Hwnd) -or -not $w.Title) { continue }
+                        if (-not $seen.ContainsKey($w.Hwnd)) {
+                            $table = Get-ProcessTable
+                            $exe = $null
+                            $isChild = $false
+                            if ($table.ContainsKey([int]$w.Pid)) {
+                                $exe = $table[[int]$w.Pid].Path
+                                $isChild = Test-Descendant $table ([int]$w.Pid) $probeTray.Process.Id
+                            }
+                            $seen[$w.Hwnd] = [ordered]@{
+                                hwnd = $w.Hwnd; pid = [int]$w.Pid; exe = $exe; window_class = $w.Class; title = $w.Title
+                                descendant_of_tray = $isChild; in_zone = $false; frame = $null
+                            }
+                        }
+                        $frame = [HerdNative]::FrameBounds($w.Hwnd)
+                        if ($frame) {
+                            $seen[$w.Hwnd].frame = $frame
+                            if (Test-InZone $frame) { $seen[$w.Hwnd].in_zone = $true }
+                        }
                     }
                     Start-Sleep -Milliseconds 250
                 }
-                $table = Get-ProcessTable
-                $windows = @()
-                foreach ($w in $seen.Values) {
-                    $exe = $null
-                    $isChild = $false
-                    if ($table.ContainsKey([int]$w.Pid)) {
-                        $exe = $table[[int]$w.Pid].Path
-                        $isChild = Test-Descendant $table ([int]$w.Pid) $probeTray.Process.Id
-                    }
-                    $frame = [HerdNative]::FrameBounds($w.Hwnd)
-                    $windows += [ordered]@{
-                        hwnd = $w.Hwnd; pid = [int]$w.Pid; exe = $exe; window_class = $w.Class; title = $w.Title
-                        descendant_of_tray = $isChild; in_zone = (Test-InZone $frame); frame = $frame
-                    }
+                $windows = @($seen.Values)
+                foreach ($w in $windows) {
                     # Clean up only descendants of this probe's tray. Windows hosted by a
                     # process the tray did not start (for example a Windows Terminal that
                     # was already running) are left alone; the probe command exits by itself.
-                    $leaf = if ($exe) { Split-Path -Leaf $exe } else { '' }
-                    if ($isChild -and $leaf -notin 'explorer.exe', 'powershell.exe') { Stop-Process -Id $w.Pid -Force -ErrorAction SilentlyContinue }
+                    $leaf = if ($w.exe) { Split-Path -Leaf $w.exe } else { '' }
+                    if ($w.descendant_of_tray -and $leaf -notin 'explorer.exe', 'powershell.exe') { Stop-Process -Id $w.pid -Force -ErrorAction SilentlyContinue }
                 }
                 $results += [ordered]@{
                     terminal = $variant.Name; script = $s.Label; command = $s.Text
@@ -488,7 +496,15 @@ function Invoke-TerminalProbe {
 }
 
 if ($TerminalProbe) {
-    try { $report['terminal_probe'] = @(Invoke-TerminalProbe) }
+    try {
+        $report['terminal_probe'] = @(Invoke-TerminalProbe)
+        # Acceptance only for the launcher's default terminal; the wt.exe variants are measurements.
+        $bad = @($report['terminal_probe'] | Where-Object { $_.terminal -eq 'default' -and $_.script -and -not ($_.any_in_zone -and $_.any_owned_by_tray_descendant) })
+        if ($bad.Count -gt 0) {
+            try { throw "Default terminal probe failed (needs a window in the zone owned by a tray descendant): $(($bad | ForEach-Object { $_.script }) -join ', ')" }
+            catch { $failed = $_ }
+        }
+    }
     catch { $report['terminal_probe_error'] = $_.Exception.Message }
     finally { Restore-Environment }
 }

@@ -234,10 +234,11 @@ fn known_exec_arg(program: &str) -> Option<Vec<String>> {
     Some(args.iter().map(|arg| arg.to_string()).collect())
 }
 
-/// Terminal emulators found in the Start menu; the shells (`cmd`, PowerShell) are not preferred.
+/// Terminal emulators found in the Start menu. Shells (`cmd`, PowerShell) are not preferred, and
+/// neither is `wt.exe`: it opens windows in an already running Windows Terminal that is not a
+/// descendant of the launcher, so such a window can be neither matched by PID nor placed.
 fn choose_terminal(apps: &[InstalledApp]) -> Option<&InstalledApp> {
-    const PREFERRED: [&str; 5] = [
-        "wt.exe",
+    const PREFERRED: [&str; 4] = [
         "alacritty.exe",
         "wezterm-gui.exe",
         "mintty.exe",
@@ -272,21 +273,21 @@ fn synthetic(id: &str, name: &str, program: PathBuf, exec: &[&str]) -> Installed
     }
 }
 
+/// `conhost.exe` below `windir`, if present. It takes the command line directly and opens a
+/// `ConsoleWindowClass` window whose console client is a descendant of the launcher.
+fn console_host(windir: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    windir
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| PathBuf::from(dir).join(r"System32\conhost.exe"))
+        .filter(|path| path.is_file())
+}
+
 pub fn default_terminal(apps: &[InstalledApp]) -> Result<InstalledApp, String> {
     if let Some(app) = choose_terminal(apps) {
         return Ok(app.clone());
     }
-    let wt = std::env::var_os("LOCALAPPDATA")
-        .map(|dir| PathBuf::from(dir).join(r"Microsoft\WindowsApps\wt.exe"))
-        // `symlink_metadata`: the app execution alias is a reparse point that `metadata` may reject.
-        .filter(|path| std::fs::symlink_metadata(path).is_ok());
-    if let Some(wt) = wt {
-        return Ok(synthetic(
-            "windows-terminal",
-            "Windows Terminal",
-            wt,
-            &["-w", "new"],
-        ));
+    if let Some(conhost) = console_host(std::env::var_os("WINDIR")) {
+        return Ok(synthetic("console-host", "Console Host", conhost, &[]));
     }
     let comspec = std::env::var_os("ComSpec")
         .filter(|value| !value.is_empty())
@@ -447,6 +448,74 @@ mod tests {
         assert!(choose_terminal(&apps).is_none());
         let terminal = default_terminal(&apps).unwrap();
         assert!(terminal.is_terminal && terminal.terminal_exec.is_some());
+        assert_eq!(terminal.application.id, "console-host");
+        assert_eq!(terminal.terminal_exec, Some(vec![]));
+        assert!(terminal.argv[0].to_lowercase().ends_with("conhost.exe"));
+    }
+
+    /// A Start menu holding fake terminals with the given executable names.
+    fn menu_with(tag: &str, names: &[&str]) -> (Dir, Vec<InstalledApp>) {
+        let dir = Dir::new(tag);
+        for name in names {
+            let exe = dir.0.join("bin").join(name);
+            fs::create_dir_all(exe.parent().unwrap()).unwrap();
+            fs::write(&exe, b"x").unwrap();
+            make_link(
+                &dir.0.join(format!("{name}.lnk")),
+                &exe.to_string_lossy(),
+                "",
+                "",
+                "",
+            );
+        }
+        let apps = discover_in(std::slice::from_ref(&dir.0));
+        (dir, apps)
+    }
+
+    #[test]
+    fn an_emulator_in_the_start_menu_beats_windows_terminal() {
+        let _com = ComGuard::new();
+        let (_dir, apps) = menu_with("emulator", &["wt.exe", "alacritty.exe"]);
+        assert_eq!(apps.len(), 2);
+        let terminal = default_terminal(&apps).unwrap();
+        assert!(terminal.argv[0].ends_with("alacritty.exe"));
+        assert_eq!(terminal.terminal_exec, Some(vec!["-e".into()]));
+    }
+
+    #[test]
+    fn windows_terminal_alone_is_not_the_default() {
+        let _com = ComGuard::new();
+        let (_dir, apps) = menu_with("wtonly", &["wt.exe"]);
+        assert!(apps[0].is_terminal && choose_terminal(&apps).is_none());
+        assert_eq!(
+            default_terminal(&apps).unwrap().application.id,
+            "console-host"
+        );
+    }
+
+    #[test]
+    fn console_host_needs_the_file_and_falls_back_to_cmd() {
+        assert!(console_host(None).is_none());
+        assert!(console_host(Some(std::ffi::OsString::new())).is_none());
+        let missing = Dir::new("nowindir");
+        assert!(console_host(Some(missing.0.clone().into_os_string())).is_none());
+        let found = Dir::new("windir");
+        fs::create_dir_all(found.0.join("System32")).unwrap();
+        fs::write(found.0.join(r"System32\conhost.exe"), b"x").unwrap();
+        assert!(console_host(Some(found.0.clone().into_os_string())).is_some());
+    }
+
+    #[test]
+    fn console_host_gets_the_shell_line_directly() {
+        let conhost = synthetic(
+            "console-host",
+            "Console Host",
+            PathBuf::from("conhost.exe"),
+            &[],
+        );
+        let command = conhost.terminal_command("echo a;b").unwrap();
+        let args: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();
+        assert_eq!(args, [r#"cmd.exe /D /S /C "echo a;b""#]);
     }
 
     #[test]
