@@ -14,6 +14,9 @@ param(
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest
 )
 
+# Through "irm | iex" this runs in the caller's session: the preferences are restored at the end.
+$SavedErrorActionPreference = $ErrorActionPreference
+$SavedProgressPreference = $ProgressPreference
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
@@ -183,6 +186,19 @@ function Set-RegValue([string]$Sub, [string]$Name, [string]$Value, [Microsoft.Wi
     try { $key.SetValue($Name, $Value, $Kind) } finally { $key.Close() }
 }
 
+# The kind of an existing value (String or ExpandString), else ExpandString.
+function Get-RegKind([string]$Sub, [string]$Name) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey((Get-RegSub $Sub))
+    if (-not $key) { return [Microsoft.Win32.RegistryValueKind]::ExpandString }
+    try {
+        $kind = $key.GetValueKind($Name)
+        if ($kind -eq [Microsoft.Win32.RegistryValueKind]::String) { return $kind }
+        return [Microsoft.Win32.RegistryValueKind]::ExpandString
+    } catch {
+        return [Microsoft.Win32.RegistryValueKind]::ExpandString
+    } finally { $key.Close() }
+}
+
 function Remove-RegValue([string]$Sub, [string]$Name) {
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey((Get-RegSub $Sub), $true)
     if (-not $key) { return }
@@ -206,7 +222,7 @@ function Add-ToUserPath {
     $same = @($current -split ';' | Where-Object { $_ -ne '' -and (Test-SamePath $_ $script:InstallDir) })
     if ($same.Count -gt 0) { return $false }
     if ($current.Trim() -eq '') { $new = $script:InstallDir } else { $new = $current.TrimEnd(';') + ';' + $script:InstallDir }
-    Set-RegValue $EnvKey 'Path' $new ([Microsoft.Win32.RegistryValueKind]::ExpandString)
+    Set-RegValue $EnvKey 'Path' $new (Get-RegKind $EnvKey 'Path')
     Send-EnvironmentChange
     return $true
 }
@@ -216,7 +232,7 @@ function Remove-FromUserPath {
     $parts = @($current -split ';' | Where-Object { $_ -ne '' })
     $kept = @($parts | Where-Object { -not (Test-SamePath $_ $script:InstallDir) })
     if ($kept.Count -eq $parts.Count) { return }
-    Set-RegValue $EnvKey 'Path' ($kept -join ';') ([Microsoft.Win32.RegistryValueKind]::ExpandString)
+    Set-RegValue $EnvKey 'Path' ($kept -join ';') (Get-RegKind $EnvKey 'Path')
     Send-EnvironmentChange
 }
 
@@ -772,6 +788,8 @@ function Invoke-Main {
 if ($MyInvocation.InvocationName -eq '.') { return }
 
 Invoke-Main
+$ErrorActionPreference = $SavedErrorActionPreference
+$ProgressPreference = $SavedProgressPreference
 # "exit" would close the user's shell when the script runs through iex.
 if ($PSCommandPath) {
     exit $script:ExitCode

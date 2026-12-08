@@ -155,8 +155,10 @@ Läuft der Tray nach 5 s noch, melde es als Fehler. Fremde HerdCtrl-Prozesse des
 
 ### Prüfskripte
 
+Beide Skripte brauchen vorher `cargo build --release --locked` (sie nutzen `target\release\herdctrl.exe`).
+
 - `cargo test --locked windows_ -- --ignored --test-threads=1`: Integrationstests mit eigenem Testfenster (`CreateWindowExW`), keine fremden Fenster.
-- `scripts\check-windows.ps1`: Abnahme mit selbst gestarteten Prozessen, isolierter Konfiguration, Testschlüssel und `HERDCTRL_NO_UPDATE_CHECK=1`; enthält den Terminal-Messlauf („Run in terminal“ über `wt.exe` und `cmd.exe`).
+- `scripts\check-windows.ps1`: Abnahme mit selbst gestarteten Prozessen, isolierter Konfiguration, Testschlüssel und `HERDCTRL_NO_UPDATE_CHECK=1`. Mit `-TerminalProbe` kommt der Terminal-Messlauf dazu: „Run in terminal“ über das Standard-Terminal von HerdCtrl (`conhost.exe`, Abnahme) und, als bloße Messung, eine Zone, die an eine Startmenü-Verknüpfung zu `wt.exe` gebunden ist. Das Skript sendet globale Hotkeys per `keybd_event` an den Desktop: Nur ausführen, wenn der Benutzer das ausdrücklich freigibt, und die Tastatur währenddessen nicht benutzen.
 - `scripts\installer.test.ps1`: testet `install.ps1` ohne Netz und ohne Eingriff in die echte Installation (`HERDCTRL_RELEASE_SOURCE`, umgelenkte `LOCALAPPDATA`/`APPDATA`/`TEMP`, `HERDCTRL_REGISTRY_ROOT`).
 
 ### Grenzen

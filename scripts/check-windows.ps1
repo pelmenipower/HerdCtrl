@@ -122,7 +122,7 @@ $tolerance = 8
 $root = Join-Path $env:TEMP ('herdctrl-win-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root | Out-Null
 $savedEnv = @{}
-foreach ($name in 'XDG_CONFIG_HOME', 'HERDCTRL_NO_UPDATE_CHECK', 'HERDCTRL_REGISTRY_ROOT', 'LOCALAPPDATA') {
+foreach ($name in 'XDG_CONFIG_HOME', 'HERDCTRL_NO_UPDATE_CHECK', 'HERDCTRL_REGISTRY_ROOT', 'APPDATA') {
     $savedEnv[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 }
 $registryRoots = @()
@@ -144,7 +144,7 @@ function Wait-For([scriptblock]$Test, [string]$What, [double]$TimeoutSec = 8, [s
 function Get-ProcessTable {
     $table = @{}
     foreach ($p in Get-CimInstance Win32_Process) {
-        $table[[int]$p.ProcessId] = @{ Parent = [int]$p.ParentProcessId; Name = $p.Name; Path = $p.ExecutablePath }
+        $table[[int]$p.ProcessId] = @{ Parent = [int]$p.ParentProcessId; Name = $p.Name; Path = $p.ExecutablePath; Created = $p.CreationDate }
     }
     return $table
 }
@@ -154,6 +154,12 @@ function Test-Descendant([hashtable]$Table, [int]$ProcessId, [int]$Ancestor) {
     for ($depth = 0; $depth -lt 32; $depth++) {
         if (-not $Table.ContainsKey($current)) { return $false }
         $parent = $Table[$current].Parent
+        # A parent ID can be reused after the parent exited: the parent must still be alive
+        # and must not be younger than its child.
+        if (-not $Table.ContainsKey($parent)) { return $false }
+        $childCreated = $Table[$current].Created
+        $parentCreated = $Table[$parent].Created
+        if ($null -eq $childCreated -or $null -eq $parentCreated -or $parentCreated -gt $childCreated) { return $false }
         if ($parent -eq $Ancestor) { return $true }
         if ($parent -le 0 -or $parent -eq $current) { return $false }
         $current = $parent
@@ -161,11 +167,11 @@ function Test-Descendant([hashtable]$Table, [int]$ProcessId, [int]$Ancestor) {
     return $false
 }
 
-function Set-Isolation([string]$ConfigHome, [string]$RegistryRoot, [string]$LocalAppData) {
+function Set-Isolation([string]$ConfigHome, [string]$RegistryRoot, [string]$AppData) {
     $env:XDG_CONFIG_HOME = $ConfigHome
     $env:HERDCTRL_NO_UPDATE_CHECK = '1'
     $env:HERDCTRL_REGISTRY_ROOT = $RegistryRoot
-    if ($LocalAppData) { $env:LOCALAPPDATA = $LocalAppData }
+    if ($AppData) { $env:APPDATA = $AppData }
     if ($script:registryRoots -notcontains $RegistryRoot) { $script:registryRoots += $RegistryRoot }
 }
 
@@ -414,10 +420,22 @@ try {
 
 function Invoke-TerminalProbe {
     $results = @()
-    # default: the launcher's own default terminal (conhost.exe), no hidden wt.exe alias.
-    $variants = @(@{ Name = 'default'; LocalAppData = $null })
-    $wtAlias = Get-ChildItem -LiteralPath (Join-Path $savedEnv['LOCALAPPDATA'] 'Microsoft\WindowsApps') -Filter 'wt.exe' -Force -ErrorAction SilentlyContinue
-    if ($wtAlias) { $variants = @(@{ Name = 'wt.exe'; LocalAppData = $null }) + $variants }
+    # default: the launcher's own default terminal (conhost.exe), zone without an application.
+    # wt.exe: the zone is bound to a Start menu shortcut to wt.exe (in an isolated APPDATA), so
+    # wt.exe is explicitly the zone's terminal application. This is a measurement, not an acceptance.
+    $variants = @(@{ Name = 'default'; AppData = $null; AppId = $null })
+    $wtAlias = Get-ChildItem -LiteralPath (Join-Path ([Environment]::GetEnvironmentVariable('LOCALAPPDATA', 'Process')) 'Microsoft\WindowsApps') -Filter 'wt.exe' -Force -ErrorAction SilentlyContinue
+    if ($wtAlias) {
+        $appData = Join-Path $root 'probe-appdata-wt'
+        $programs = Join-Path $appData 'Microsoft\Windows\Start Menu\Programs'
+        New-Item -ItemType Directory -Path $programs -Force | Out-Null
+        $shell = New-Object -ComObject WScript.Shell
+        $link = $shell.CreateShortcut((Join-Path $programs 'wt probe.lnk'))
+        $link.TargetPath = $wtAlias.FullName
+        $link.Save()
+        # The launcher's application id is the shortcut path below Programs, lower case, without .lnk.
+        $variants = @(@{ Name = 'wt.exe'; AppData = $appData; AppId = 'wt probe' }) + $variants
+    }
     else { $results += [ordered]@{ terminal = 'wt.exe'; skipped = 'no wt.exe app execution alias for this user' } }
     $scripts = @(
         @{ Label = 'plain'; Key = 0x79; Hotkey = 'Control+Alt+Shift+F10'; Text = 'echo herdctrl-probe & ping -n 8 127.0.0.1 > nul' },
@@ -426,15 +444,16 @@ function Invoke-TerminalProbe {
     foreach ($variant in $variants) {
         $config = Join-Path $root ('probe-config-' + $variant.Name)
         New-Item -ItemType Directory -Path $config -Force | Out-Null
-        if ($variant.LocalAppData) { New-Item -ItemType Directory -Path $variant.LocalAppData -Force | Out-Null }
         $regRoot = 'Software\HerdCtrlTest\' + [Guid]::NewGuid().ToString('N')
-        Set-Isolation $config $regRoot $variant.LocalAppData
+        Set-Isolation $config $regRoot $variant.AppData
         $views = @()
         foreach ($s in $scripts) {
-            $views += @{
-                name = "Terminal probe $($s.Label)"; hotkey = $s.Hotkey
-                zones = @(@{ name = 'Terminal'; monitor = $monitor; command = $s.Text; run_in_terminal = $true; delay_ms = 0; bounds = $zoneBounds })
+            if ($variant.AppId) {
+                $zone = @{ name = 'Terminal'; monitor = $monitor; application = @{ id = $variant.AppId; name = $variant.AppId }; terminal_command = $s.Text; delay_ms = 0; bounds = $zoneBounds }
+            } else {
+                $zone = @{ name = 'Terminal'; monitor = $monitor; command = $s.Text; run_in_terminal = $true; delay_ms = 0; bounds = $zoneBounds }
             }
+            $views += @{ name = "Terminal probe $($s.Label)"; hotkey = $s.Hotkey; zones = @($zone) }
         }
         $layoutPath = Write-Layout $config $views
         $probeTray = $null
