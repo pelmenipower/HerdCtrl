@@ -1,7 +1,9 @@
 //! Release check state, version parsing and the updater launch. No HTTP in-process:
 //! `fetch_latest` runs curl and must only be called from a worker thread.
 
-use crate::core::{applications, config::Config};
+#[cfg(target_os = "linux")]
+use crate::core::applications;
+use crate::core::config::Config;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -9,8 +11,12 @@ use std::process::{Command, Stdio};
 
 pub const LATEST_URL: &str = "https://github.com/pelmenipower/HerdCtrl/releases/latest";
 pub const TAG_URL_PREFIX: &str = "https://github.com/pelmenipower/HerdCtrl/releases/tag/v";
+#[cfg(target_os = "linux")]
 pub const UPDATE_SCRIPT_URL: &str =
     "https://github.com/pelmenipower/HerdCtrl/releases/latest/download/update.sh";
+#[cfg(windows)]
+pub const INSTALL_SCRIPT_URL: &str =
+    "https://github.com/pelmenipower/HerdCtrl/releases/latest/download/install.ps1";
 pub const NO_CHECK_ENV: &str = "HERDCTRL_NO_UPDATE_CHECK";
 pub const CHECK_INTERVAL_SECS: u64 = 86_400;
 
@@ -96,20 +102,25 @@ impl State {
     /// Temp file (write+create+truncate, 0600), sync, rename. A stale temp file is reused.
     pub fn store(&self, path: &Path) -> Result<(), String> {
         use std::io::Write;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         let parent = path.parent().ok_or("Invalid update state path")?;
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         let temp = path.with_extension("json.tmp");
         let bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
         let result = (|| {
-            let mut file = std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(&temp)?;
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut file = options.open(&temp)?;
             // A reused stale temp file keeps its old mode; force 0600.
-            std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600))?;
+            }
             file.write_all(&bytes)?;
             file.sync_all()?;
             std::fs::rename(&temp, path)
@@ -159,37 +170,25 @@ pub fn available(state: &State) -> Option<Version> {
     newer(state, Version::current())
 }
 
-/// Blocking, worker only.
-pub fn fetch_latest() -> Result<Version, String> {
-    let output = Command::new("timeout")
-        .args([
-            "20s",
-            "curl",
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--proto",
-            "=https",
-            "--max-time",
-            "15",
-            "-o",
-            "/dev/null",
-            "-w",
-            "%{redirect_url}",
-            LATEST_URL,
-        ])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                "curl is not installed".to_string()
-            } else {
-                format!("curl: {e}")
-            }
-        })?;
-    if output.status.code() == Some(127) {
-        return Err("curl is not installed".into());
-    }
+/// The arguments before the URL; `null` is the platform's null device.
+fn curl_args(null: &'static str) -> [&'static str; 11] {
+    [
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--proto",
+        "=https",
+        "--max-time",
+        "15",
+        "-o",
+        null,
+        "-w",
+        "%{redirect_url}",
+    ]
+}
+
+/// The release version from curl's finished run.
+fn version_from_output(output: std::process::Output) -> Result<Version, String> {
     if !output.status.success() {
         return Err(format!(
             "curl: {}",
@@ -198,6 +197,62 @@ pub fn fetch_latest() -> Result<Version, String> {
     }
     let url = String::from_utf8_lossy(&output.stdout);
     version_from_redirect(&url).ok_or_else(|| format!("Unexpected redirect: {}", url.trim()))
+}
+
+fn curl_spawn_error(e: std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::NotFound {
+        "curl is not installed".to_string()
+    } else {
+        format!("curl: {e}")
+    }
+}
+
+/// Blocking, worker only.
+#[cfg(target_os = "linux")]
+pub fn fetch_latest() -> Result<Version, String> {
+    let output = Command::new("timeout")
+        .args(["20s", "curl"])
+        .args(curl_args("/dev/null"))
+        .arg(LATEST_URL)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(curl_spawn_error)?;
+    if output.status.code() == Some(127) {
+        return Err("curl is not installed".into());
+    }
+    version_from_output(output)
+}
+
+/// Blocking, worker only. `curl.exe` ships in System32 since Windows 10 1803; its own
+/// 15 s limit is backed by a 20 s watchdog.
+#[cfg(windows)]
+pub fn fetch_latest() -> Result<Version, String> {
+    use std::os::windows::process::CommandExt;
+    use std::time::{Duration, Instant};
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut child = Command::new("curl.exe")
+        .args(curl_args("NUL"))
+        .arg(LATEST_URL)
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(curl_spawn_error)?;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while child
+        .try_wait()
+        .map_err(|e| format!("curl: {e}"))?
+        .is_none()
+    {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("curl: timed out".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    version_from_output(child.wait_with_output().map_err(|e| format!("curl: {e}"))?)
 }
 
 /// "https://github.com/pelmenipower/HerdCtrl/releases/tag/v0.2.0"
@@ -212,6 +267,7 @@ fn reap(mut child: std::process::Child) {
 }
 
 /// `xdg-open <release_url>` detached. Non-blocking.
+#[cfg(target_os = "linux")]
 pub fn open_release_notes(version: Version) -> Result<(), String> {
     let child = crate::os::child_env::clean(&mut Command::new("xdg-open"))
         .arg(release_url(version))
@@ -224,7 +280,15 @@ pub fn open_release_notes(version: Version) -> Result<(), String> {
     Ok(())
 }
 
+/// The release page in the default browser; `open_url` runs on its own thread.
+#[cfg(windows)]
+pub fn open_release_notes(version: Version) -> Result<(), String> {
+    crate::os::windows::open_url(&release_url(version));
+    Ok(())
+}
+
 /// herdctrl-update next to the running executable, else on PATH.
+#[cfg(target_os = "linux")]
 fn find_updater() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let exe = exe
@@ -239,7 +303,18 @@ fn find_updater() -> Option<PathBuf> {
     applications::executable_path("herdctrl-update")
 }
 
+/// `herdctrl-update.ps1` next to the running executable (placed by the installer).
+#[cfg(windows)]
+fn find_updater() -> Option<PathBuf> {
+    let sibling = std::env::current_exe()
+        .ok()?
+        .parent()?
+        .join("herdctrl-update.ps1");
+    sibling.is_file().then_some(sibling)
+}
+
 /// `XDG_CONFIG_HOME` if set and absolute (the same rule as `Config::path`).
+#[cfg(target_os = "linux")]
 fn config_home() -> Option<PathBuf> {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -247,6 +322,7 @@ fn config_home() -> Option<PathBuf> {
 }
 
 /// The shell script the updater terminal runs. Quoting failures (NUL bytes) → `Err`.
+#[cfg(target_os = "linux")]
 pub fn updater_script(
     updater: Option<&Path>,
     config_home: Option<&Path>,
@@ -273,6 +349,33 @@ pub fn updater_script(
     Ok(script)
 }
 
+/// Arguments for `powershell.exe`. Single quotes only (no `"`), `'` in the path doubled.
+#[cfg(windows)]
+pub fn updater_args(updater: Option<&Path>) -> Result<Vec<String>, String> {
+    let mut args: Vec<String> = [
+        "-NoLogo",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+    ]
+    .map(String::from)
+    .into();
+    args.push(match updater {
+        Some(path) => {
+            let path = path.to_str().ok_or("Path is not valid UTF-8")?;
+            format!(
+                "& '{}'; Write-Host ''; Read-Host 'Press Enter to close' | Out-Null",
+                path.replace('\'', "''")
+            )
+        }
+        None => format!(
+            "Write-Host 'herdctrl-update.ps1 is not installed. This downloads the HerdCtrl installer and installs the latest release to %LOCALAPPDATA%\\Programs\\HerdCtrl.'; Read-Host 'Press Enter to continue, or close this window' | Out-Null; $t = Join-Path $env:TEMP 'herdctrl-install.ps1'; Invoke-WebRequest -UseBasicParsing -Uri '{INSTALL_SCRIPT_URL}' -OutFile $t; & $t; Remove-Item -Force $t; Read-Host 'Press Enter to close' | Out-Null"
+        ),
+    });
+    Ok(args)
+}
+
 /// Set by an installer hand-off; a leaked value would skip the next hand-off.
 fn strip_handoff(command: &mut Command) {
     command.env_remove("HERDCTRL_INSTALL_HANDOFF");
@@ -280,6 +383,7 @@ fn strip_handoff(command: &mut Command) {
 
 /// Blocking (application discovery, terminal detection): call from a worker thread.
 /// Opens a terminal that runs `updater_script(...)`.
+#[cfg(target_os = "linux")]
 pub fn launch_updater() -> Result<(), String> {
     let script = updater_script(find_updater().as_deref(), config_home().as_deref())?;
     let mut command = if let Some(path) = applications::executable_path("xdg-terminal-exec") {
@@ -299,6 +403,24 @@ pub fn launch_updater() -> Result<(), String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    reap(child);
+    Ok(())
+}
+
+/// Opens a new PowerShell console that runs the updater. No stdio redirection: a console
+/// program needs the handles of its own new console, not NUL.
+#[cfg(windows)]
+pub fn launch_updater() -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+    let mut command = Command::new("powershell.exe");
+    command
+        .args(updater_args(find_updater().as_deref())?)
+        .creation_flags(CREATE_NEW_CONSOLE);
+    strip_handoff(&mut command);
+    let child = crate::os::child_env::clean(&mut command)
         .spawn()
         .map_err(|e| e.to_string())?;
     reap(child);
@@ -419,11 +541,14 @@ mod tests {
         std::fs::write(path.with_extension("json.tmp"), "stale").unwrap();
         state.store(&path).unwrap();
         assert!(!path.with_extension("json.tmp").exists());
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
 
         std::fs::write(&path, r#"{"enabled": true, "future": 1}"#).unwrap();
         assert_eq!(State::load(&path), Ok(State::default()));
@@ -433,6 +558,17 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn curl_runs_with_a_time_limit_and_the_null_device() {
+        for null in ["/dev/null", "NUL"] {
+            let args = curl_args(null);
+            assert!(args.windows(2).any(|w| w == ["--max-time", "15"]));
+            assert!(args.windows(2).any(|w| w == ["-o", null]));
+            assert_eq!(args.last(), Some(&"%{redirect_url}"));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn updater_script_variants() {
         let script =
@@ -464,5 +600,50 @@ mod tests {
             "curl -fsSL --proto '=https' {UPDATE_SCRIPT_URL} -o \"$t\" && bash \"$t\""
         )));
         assert!(!fallback.contains("| bash"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn updater_args_quote_the_path_with_single_quotes() {
+        let path = Path::new(r"C:\Users\it's me\AppData\herdctrl-update.ps1");
+        let args = updater_args(Some(path)).unwrap();
+        assert_eq!(
+            args[..5],
+            [
+                "-NoLogo",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command"
+            ]
+        );
+        assert_eq!(
+            args[5],
+            r"& 'C:\Users\it''s me\AppData\herdctrl-update.ps1'; Write-Host ''; Read-Host 'Press Enter to close' | Out-Null"
+        );
+        assert_eq!(args.len(), 6);
+        assert!(args.iter().all(|arg| !arg.contains('"')));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn updater_args_without_an_updater_download_the_installer() {
+        let args = updater_args(None).unwrap();
+        assert_eq!(args.len(), 6);
+        assert!(args[5].contains(INSTALL_SCRIPT_URL));
+        assert!(args[5].contains("Press Enter to continue"));
+        assert!(args.iter().all(|arg| !arg.contains('"')));
+        assert!(!args[5].contains("| iex"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn updater_args_reject_a_path_that_is_not_utf8() {
+        use std::os::windows::ffi::OsStringExt;
+        let bad = std::ffi::OsString::from_wide(&[0x0043, 0xD800]);
+        assert_eq!(
+            updater_args(Some(Path::new(&bad))),
+            Err("Path is not valid UTF-8".to_string())
+        );
     }
 }

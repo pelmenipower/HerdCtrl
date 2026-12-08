@@ -7,7 +7,9 @@ description: HerdCtrl (Rust/egui) bauen, starten, bedienen und Screenshots mache
 
 HerdCtrl verschiebt echte Fenster und hält globale Hotkeys. Deshalb gilt: **erst simulieren, dann isoliert, und auf dem echten Desktop nur mit Rückfrage.**
 
-## Toolchain
+Die Stufen 1 bis 3 und „Messen“ beschreiben Linux (Bash). Unter Windows gilt der Abschnitt „Windows“ am Ende (PowerShell). Stufe 1 läuft auf beiden Systemen.
+
+## Toolchain (Linux)
 
 Ist `cargo` nicht im `PATH`, liegt die Toolchain dieses Projekts oft unter `/tmp`:
 
@@ -34,7 +36,7 @@ cargo test --locked render_docs_screenshots -- --ignored
 - Beispieldaten dürfen nichts vom echten Rechner lesen. Werte wie `autostart`, `tray_running` und Monitore setzt die Testfunktion fest.
 - Bedienabläufe mit simulierter Maus und Tastatur stehen in `src/ui/dashboard/interactions.rs` (Harness aus `snapshots::harness`, Knöpfe über `harness.get_by_label(...)`). Sie laufen bei `cargo test` mit und brauchen keine GPU. Speichern in Tests startet keinen Tray (`cfg!(test)`).
 
-## Stufe 2: Echtes Fenster, isoliert
+## Stufe 2: Echtes Fenster, isoliert (Linux)
 
 Alle Dateien von HerdCtrl hängen an `XDG_CONFIG_HOME`: `layouts.json`, `ui.json`, der Autostart-Eintrag und auch die Sperren für Editor und Tray (Hash des Layout-Pfads). Mit einem eigenen Verzeichnis bleibt alles vom Benutzer getrennt:
 
@@ -64,7 +66,7 @@ python3 scripts/check-x11.py --runs 3 --output target/x11-acceptance.json
 
 `check-x11.py` nutzt eine eigene Konfiguration, startet und beendet seine Instanzen selbst und drückt `Ctrl+Alt+Shift+F10`. Für Fenstergeometrie unter Openbox `xwininfo` verwenden, nicht `wmctrl -lG`: Letzteres zählt die Titelleiste doppelt.
 
-## Stufe 3: Echter GNOME-Desktop (nur mit Freigabe)
+## Stufe 3: Echter GNOME-Desktop (nur mit Freigabe, Linux)
 
 Die Live-Tests öffnen eigene, rahmenlose GTK-Testfenster auf jedem Monitor und räumen sie wieder auf. Gespeicherte Layouts bleiben unverändert, aber Fenster erscheinen sichtbar auf dem Desktop des Benutzers. Vorher fragen:
 
@@ -77,7 +79,7 @@ python3 scripts/check-gnome.py   # nur lesen
 
 Änderungen an der Shell-Erweiterung wirken erst nach `bash scripts/install-gnome-extension.sh` **und** Ab- und Anmelden. Das kann nur der Benutzer selbst tun. Sag es ihm, statt es zu umgehen.
 
-## Messen
+## Messen (Linux)
 
 ```sh
 cargo build --release --locked
@@ -87,3 +89,81 @@ stat -c %s target/release/herdctrl
 ```
 
 `measure-rss.sh` nutzt je Start ein Wegwerf-`XDG_CONFIG_HOME` und wartet auf das Fenster mit der eigenen `_NET_WM_PID`. Es misst die Sichtbarkeit des Fensters, nicht den ersten gezeichneten Frame. Ergebnisse mit Datum, Rechner und Methode in `VALIDATION.md` eintragen. Ungemessenes gilt nicht als erfüllt (siehe `AGENTS.md`).
+
+## Windows
+
+Gilt für Windows 10/11 mit PowerShell. Es gibt keine Erweiterung und kein `wmctrl`; der Launcher nutzt Win32. Der Desktop des Benutzers ist genauso tabu wie unter Linux.
+
+### Bauen
+
+Toolchain `stable-x86_64-pc-windows-msvc` mit den Visual-Studio-Build-Tools (Workload „Desktop development with C++“). Immer mit `--locked`:
+
+```powershell
+cargo build --release --locked      # target\release\herdctrl.exe
+```
+
+### Isoliert starten
+
+Drei Umgebungsvariablen trennen alles vom Benutzer. Layouts, `ui.json`, `update.json` und die Namen von Sperre und Stop-Event hängen an `XDG_CONFIG_HOME`. Der Autostart liegt in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` und `...\Explorer\StartupApproved\Run`; `HERDCTRL_REGISTRY_ROOT` lenkt ihn auf einen Testschlüssel unter HKCU um (reine Test-Isolation, kein Produktverhalten):
+
+```powershell
+$id  = [guid]::NewGuid().ToString('N')
+$run = Join-Path $env:TEMP "herdctrl-$id"; New-Item -ItemType Directory $run | Out-Null
+$env:XDG_CONFIG_HOME          = $run                          # absolut, mit Laufwerk
+$env:HERDCTRL_REGISTRY_ROOT   = "Software\HerdCtrlTest\$id"
+$env:HERDCTRL_NO_UPDATE_CHECK = '1'                           # sonst fragt der Tray bei github.com nach Updates
+$editor = Start-Process .\target\release\herdctrl.exe -PassThru   # Editor, startet einen eigenen Tray
+# nur Tray: Start-Process .\target\release\herdctrl.exe -ArgumentList '--tray' -PassThru
+```
+
+Aufräumen: Tray beenden (unten), Editor mit `$editor.CloseMainWindow()` (notfalls `Stop-Process -Id $editor.Id`), dann `Remove-Item -Recurse $run` und `Remove-Item -Recurse "HKCU:\$env:HERDCTRL_REGISTRY_ROOT"` (nur den Testschlüssel). Danach die Variablen zurücksetzen (`Remove-Item Env:XDG_CONFIG_HOME` usw.), sonst gelten sie für die ganze Sitzung.
+
+### Den eigenen Tray finden und beenden
+
+Der Editor startet beim Öffnen einen Tray für diese Konfiguration. Finde ihn über Befehlszeile und Pfad unter `target\` (nie nur über den Namen) und beende ihn über das Stop-Event, nicht mit `Stop-Process`: Nur so entfernt er Icon und Hotkeys sauber. Das Event heißt `Local\herdctrl-tray-<fnv16>`. `<fnv16>` ist FNV-1a 64 (Offset `14695981039346656037`, Primzahl `1099511628211`) über die UTF-8-Bytes des Layout-Pfads, 16 Hexziffern klein. Der Pfadstring ist `$env:XDG_CONFIG_HOME` plus `\herdctrl\layouts.json` (kein zusätzlicher Trenner, wenn die Variable auf `\` oder `/` endet); ohne `XDG_CONFIG_HOME` ist die Basis `%LOCALAPPDATA%`:
+
+```powershell
+Add-Type -TypeDefinition @'
+public static class Fnv {
+  public static string Hash(byte[] b) {
+    unchecked { ulong h = 14695981039346656037UL;
+      foreach (byte x in b) { h ^= x; h *= 1099511628211UL; }
+      return h.ToString("x16"); }
+  }
+}
+'@
+$base = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { $env:LOCALAPPDATA }
+$path = if ($base -match '[\/]$') { $base + 'herdctrl\layouts.json' } else { $base + '\herdctrl\layouts.json' }
+$name = 'Local\herdctrl-tray-' + [Fnv]::Hash([Text.Encoding]::UTF8.GetBytes($path))
+# Vektor: C:\Users\u\AppData\Local\herdctrl\layouts.json -> ccdc360177fa2db2
+
+$repo = (Resolve-Path .\target).Path
+$mine = Get-CimInstance Win32_Process -Filter "Name = 'herdctrl.exe'" |
+  Where-Object { $_.ExecutablePath -like "$repo\*" -and $_.CommandLine -match '--tray' }
+$mine | Select-Object ProcessId, CommandLine        # prüfen: nur eigene Prozesse
+
+$ev = [Threading.EventWaitHandle]::OpenExisting($name)   # das Event gibt es nur, solange der Tray läuft
+[void]$ev.Set()
+$mine | ForEach-Object { Wait-Process -Id $_.ProcessId -Timeout 5 -ErrorAction SilentlyContinue }
+```
+
+Läuft der Tray nach 5 s noch, melde es als Fehler. Fremde HerdCtrl-Prozesse des Benutzers (installierte Exe unter `%LOCALAPPDATA%\Programs\HerdCtrl\`) nie beenden; der Pfadfilter `target\` schließt sie aus.
+
+### Snapshots
+
+`cargo test --locked render_ui_snapshots -- --ignored` läuft unter Windows über `egui_kittest` mit DX12 (ohne GPU über den Software-Adapter WARP) und schreibt nach `target\ui-snapshots\`. Bilder mit dem Read-Tool ansehen. `render_docs_screenshots` und die Galerie bleiben Linux: Windows-Bilder nicht nach `docs/images/` übernehmen.
+
+### Prüfskripte
+
+Beide Skripte brauchen vorher `cargo build --release --locked` (sie nutzen `target\release\herdctrl.exe`).
+
+- `cargo test --locked windows_ -- --ignored --test-threads=1`: Integrationstests mit eigenem Testfenster (`CreateWindowExW`), keine fremden Fenster.
+- `scripts\check-windows.ps1`: Abnahme mit selbst gestarteten Prozessen, isolierter Konfiguration, Testschlüssel und `HERDCTRL_NO_UPDATE_CHECK=1`. Mit `-TerminalProbe` kommt der Terminal-Messlauf dazu: „Run in terminal“ über das Standard-Terminal von HerdCtrl (`conhost.exe`, Abnahme) und, als bloße Messung, eine Zone, die an eine Startmenü-Verknüpfung zu `wt.exe` gebunden ist. Das Skript sendet globale Hotkeys per `keybd_event` an den Desktop: Nur ausführen, wenn der Benutzer das ausdrücklich freigibt, und die Tastatur währenddessen nicht benutzen.
+- `scripts\installer.test.ps1`: testet `install.ps1` ohne Netz und ohne Eingriff in die echte Installation (`HERDCTRL_RELEASE_SOURCE`, umgelenkte `LOCALAPPDATA`/`APPDATA`/`TEMP`, `HERDCTRL_REGISTRY_ROOT`).
+
+### Grenzen
+
+- Keine View starten, die echte Anwendungen betrifft. Nur Wegwerf-Fenster mit eigenen Befehlen (zum Beispiel selbst gestartete `notepad`-Instanzen) und nur nach Rückfrage.
+- Nur Prozesse beenden, die du selbst gestartet hast. `%LOCALAPPDATA%\herdctrl`, den echten `Run`-Schlüssel und `HKLM` nicht anfassen.
+- Kein Administrator: HerdCtrl braucht keine Adminrechte, und Fenster erhöhter Prozesse lassen sich ohnehin nicht verschieben. Nie als Administrator testen.
+- Nicht per Skript prüfbar: `AttachConsole` im interaktiven Terminal. `herdctrl --version` in `cmd.exe` und PowerShell prüft der Benutzer von Hand.

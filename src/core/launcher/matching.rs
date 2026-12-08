@@ -1,52 +1,15 @@
 use crate::{
     core::applications::{executable_path, InstalledApp},
-    os::linux::{self, Window},
+    os::{
+        process::{self, Identity},
+        Window,
+    },
 };
-use std::{
-    collections::HashSet,
-    ffi::OsString,
-    fs,
-    io::Read,
-    os::unix::ffi::{OsStrExt, OsStringExt},
-    path::PathBuf,
-};
-
-#[derive(Default, Debug)]
-pub(super) struct ProcessIdentity {
-    pub executable: Option<PathBuf>,
-    /// The running binary was deleted or replaced, e.g. by a browser's self-update.
-    pub executable_replaced: bool,
-    pub desktop_file: Option<PathBuf>,
-    pub terminal_command: Option<String>,
-}
-
-impl ProcessIdentity {
-    pub fn read(pid: u32) -> Self {
-        let directory = PathBuf::from(format!("/proc/{pid}"));
-        let environment = fs::read(directory.join("environ")).unwrap_or_default();
-        let variable = |key: &[u8]| {
-            environment
-                .split(|byte| *byte == 0)
-                .find_map(|item| item.strip_prefix(key))
-        };
-        let executable = fs::read_link(directory.join("exe")).ok();
-        Self {
-            executable_replaced: executable
-                .as_ref()
-                .is_some_and(|path| path.as_os_str().as_bytes().ends_with(b" (deleted)")),
-            executable,
-            desktop_file: variable(b"GIO_LAUNCHED_DESKTOP_FILE=")
-                .map(|value| PathBuf::from(OsString::from_vec(value.to_vec())))
-                .and_then(|path| fs::canonicalize(path).ok()),
-            terminal_command: variable(b"HERDCTRL_TERMINAL_COMMAND=")
-                .and_then(|value| String::from_utf8(value.to_vec()).ok()),
-        }
-    }
-}
+use std::{collections::HashSet, fs, path::PathBuf};
 
 pub(super) struct AppMatcher {
     executable: Option<PathBuf>,
-    desktop_file: Option<PathBuf>,
+    pub(super) desktop_file: Option<PathBuf>,
     is_terminal: bool,
     terminal_command: String,
 }
@@ -54,34 +17,11 @@ pub(super) struct AppMatcher {
 impl AppMatcher {
     pub fn new(app: &InstalledApp, terminal_command: &str) -> Self {
         // Shared interpreters/launchers alone cannot identify an application.
-        let program = app.argv.first().and_then(|s| executable_path(s));
-        let executable = program.filter(|path| {
-            let mut magic = [0; 4];
-            if !fs::File::open(path).is_ok_and(|mut file| file.read_exact(&mut magic).is_ok())
-                || magic != *b"\x7fELF"
-            {
-                return false;
-            }
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            ![
-                "sh",
-                "dash",
-                "bash",
-                "zsh",
-                "fish",
-                "env",
-                "node",
-                "nodejs",
-                "java",
-                "ruby",
-                "perl",
-                "flatpak",
-                "snap",
-                "xdg-terminal-exec",
-            ]
-            .contains(&name.as_ref())
-                && !name.starts_with("python")
-        });
+        let program = app
+            .argv
+            .first()
+            .and_then(|program| executable_path(program));
+        let executable = program.filter(|path| process::identifies_app(path));
         Self {
             executable,
             desktop_file: fs::canonicalize(&app.desktop_file).ok(),
@@ -90,9 +30,9 @@ impl AppMatcher {
         }
     }
 
-    pub fn owns(&self, identity: &ProcessIdentity) -> bool {
+    pub fn owns(&self, identity: &Identity) -> bool {
         match (&self.executable, &identity.executable) {
-            (Some(expected), Some(actual)) if expected == actual => true,
+            (Some(expected), Some(actual)) if process::same_executable(expected, actual) => true,
             // A replaced binary no longer names the app; its desktop launch marker still does.
             (Some(_), Some(_)) if !identity.executable_replaced => false,
             _ => self
@@ -103,7 +43,7 @@ impl AppMatcher {
     }
 
     pub fn reusable(&self, window: &Window, windows: &[Window]) -> bool {
-        let identity = ProcessIdentity::read(window.pid);
+        let identity = process::identity(window.pid);
         if !self.owns(&identity) {
             return false;
         }
@@ -129,7 +69,7 @@ impl AppMatcher {
     }
 
     pub fn owns_pid(&self, pid: u32) -> bool {
-        self.owns(&ProcessIdentity::read(pid))
+        self.owns(&process::identity(pid))
     }
 }
 
@@ -145,27 +85,21 @@ fn terminal_descendant(pid: u32, command: &str) -> bool {
         return false;
     };
     let mut descendants = HashSet::new();
-    linux::descendants(pid, &mut descendants);
+    process::descendants(pid, &mut descendants);
     descendants
         .into_iter()
         .filter(|child| *child != pid)
         .any(|child| {
-            if ProcessIdentity::read(child).executable.as_ref() != Some(&executable) {
+            let same = process::identity(child)
+                .executable
+                .is_some_and(|actual| process::same_executable(&actual, &executable));
+            if !same {
                 return false;
             }
-            let Ok(raw) = fs::read(format!("/proc/{child}/cmdline")) else {
+            let Some(args) = process::command_line(child) else {
                 return false;
             };
-            let args: Vec<_> = raw
-                .split(|byte| *byte == 0)
-                .filter(|arg| !arg.is_empty())
-                .collect();
-            args.len() == arguments.len()
-                && args
-                    .iter()
-                    .skip(1)
-                    .zip(arguments.iter().skip(1))
-                    .all(|(actual, expected)| *actual == expected.as_bytes())
+            args.len() == arguments.len() && args[1..] == arguments[1..]
         })
 }
 
@@ -192,60 +126,9 @@ pub(super) fn reserve(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::config::Application;
+
     #[test]
-    fn exact_executable_identity_and_reservations_do_not_match_unrelated_apps() {
-        let app = InstalledApp {
-            application: Application {
-                id: "example".into(),
-                name: "Example".into(),
-            },
-            description: String::new(),
-            argv: vec!["/bin/sleep".into()],
-            directory: None,
-            desktop_file: "/does/not/exist.desktop".into(),
-            is_terminal: false,
-            terminal_exec: None,
-            new_window_argv: None,
-        };
-        let mut matcher = AppMatcher::new(&app, "");
-        assert!(matcher.owns(&ProcessIdentity {
-            executable: executable_path("/bin/sleep"),
-            ..Default::default()
-        }));
-        assert!(!matcher.owns(&ProcessIdentity {
-            executable: executable_path("/bin/true"),
-            ..Default::default()
-        }));
-        matcher.desktop_file = Some("/tmp/example.desktop".into());
-        assert!(
-            !matcher.owns(&ProcessIdentity {
-                executable: executable_path("/bin/true"),
-                desktop_file: matcher.desktop_file.clone(),
-                ..Default::default()
-            }),
-            "An inherited desktop marker must not match a different native executable"
-        );
-        assert!(
-            matcher.owns(&ProcessIdentity {
-                executable: Some("/opt/zen/zen.moz-backup (deleted)".into()),
-                executable_replaced: true,
-                desktop_file: matcher.desktop_file.clone(),
-                ..Default::default()
-            }),
-            "A self-updated app is still recognised by its desktop launch"
-        );
-        assert!(!matcher.owns(&ProcessIdentity {
-            executable: Some("/opt/other (deleted)".into()),
-            executable_replaced: true,
-            ..Default::default()
-        }));
-        let mut shared = app.clone();
-        shared.argv = vec!["/bin/sh".into()];
-        assert!(!AppMatcher::new(&shared, "").owns(&ProcessIdentity {
-            executable: executable_path("/bin/sh"),
-            ..Default::default()
-        }));
+    fn reservations_hand_out_each_window_once_in_id_order() {
         let windows = vec![
             Window {
                 id: "2".into(),
@@ -260,58 +143,5 @@ mod tests {
         assert_eq!(reserve(windows.clone(), &mut claimed).unwrap().id, "1");
         assert_eq!(reserve(windows.clone(), &mut claimed).unwrap().id, "2");
         assert!(reserve(windows, &mut claimed).is_none());
-    }
-
-    #[test]
-    fn terminal_programs_do_not_reuse_other_programs_or_ambiguous_windows() {
-        let mut child = std::process::Command::new("/bin/sleep")
-            .arg("3")
-            .env("HERDCTRL_TERMINAL_COMMAND", "herdr")
-            .spawn()
-            .unwrap();
-        let app = InstalledApp {
-            application: Application {
-                id: "terminal".into(),
-                name: "Terminal".into(),
-            },
-            description: String::new(),
-            argv: vec!["/bin/sleep".into()],
-            directory: None,
-            desktop_file: "/does/not/exist.desktop".into(),
-            is_terminal: true,
-            terminal_exec: Some(vec!["--".into()]),
-            new_window_argv: None,
-        };
-        let window = Window {
-            id: "1".into(),
-            pid: child.id(),
-        };
-        // /proc can briefly expose the pre-exec environment after spawn.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
-        while ProcessIdentity::read(child.id())
-            .terminal_command
-            .as_deref()
-            != Some("herdr")
-        {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "Child environment was not initialized"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        let windows = vec![window.clone()];
-        assert!(AppMatcher::new(&app, "herdr").reusable(&window, &windows));
-        assert!(!AppMatcher::new(&app, "htop").reusable(&window, &windows));
-        assert!(!AppMatcher::new(&app, "").reusable(&window, &windows));
-        let ambiguous = vec![
-            window.clone(),
-            Window {
-                id: "2".into(),
-                pid: child.id(),
-            },
-        ];
-        assert!(!AppMatcher::new(&app, "herdr").reusable(&window, &ambiguous));
-        let _ = child.kill();
-        let _ = child.wait();
     }
 }

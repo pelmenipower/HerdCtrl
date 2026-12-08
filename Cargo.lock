@@ -1529,6 +1529,8 @@ dependencies = [
  "serde",
  "serde_json",
  "shlex",
+ "wgpu",
+ "windows",
  "x11-dl",
  "zbus 5.19.0",
 ]

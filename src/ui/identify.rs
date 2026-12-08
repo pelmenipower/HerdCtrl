@@ -459,6 +459,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     #[ignore = "opens native monitor labels; build release and set HERDCTRL_LIVE_GNOME=1"]
     fn gnome_live_identification_positions_and_cleans_up_labels() {
         assert_eq!(std::env::var("HERDCTRL_LIVE_GNOME").as_deref(), Ok("1"));

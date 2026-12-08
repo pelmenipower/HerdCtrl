@@ -1,3 +1,5 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod cli;
 mod core;
 mod os;
@@ -5,20 +7,31 @@ mod tray;
 mod ui;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    match cli::parse(
+    let mode = cli::parse(
         std::env::args_os()
             .skip(1)
             .map(|a| a.to_string_lossy().into_owned()),
-    ) {
+    );
+    // Every mode: the tray, the identify helper and the editor all read monitor geometry.
+    #[cfg(windows)]
+    os::windows::enable_dpi_awareness();
+    match mode {
         cli::Mode::Version => {
+            // The GUI subsystem has no console; borrow the parent's so the line is readable.
+            #[cfg(windows)]
+            os::windows::attach_parent_console();
             println!("{}", cli::version_line());
             return Ok(());
         }
         cli::Mode::Help => {
+            #[cfg(windows)]
+            os::windows::attach_parent_console();
             print!("{}", cli::USAGE);
             return Ok(());
         }
         cli::Mode::Unknown(message) => {
+            #[cfg(windows)]
+            os::windows::attach_parent_console();
             eprintln!("herdctrl: {message}");
             eprint!("{}", cli::USAGE);
             std::process::exit(2);

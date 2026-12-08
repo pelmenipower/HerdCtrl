@@ -73,3 +73,31 @@ jobs:
         with:
           name: herdctrl-gnome-extension
           path: target/herdctrl@herdctrl.local.shell-extension.zip
+  windows:
+    runs-on: windows-latest
+    env:
+      HERDCTRL_NO_UPDATE_CHECK: '1'
+      HERDCTRL_REGISTRY_ROOT: Software\HerdCtrlCI\${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy && rustup default stable
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Windows integration tests
+        run: cargo test --locked windows_ -- --ignored --test-threads=1 --nocapture
+      - name: Windows acceptance check (isolated tray, own test windows)
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-windows.ps1 -Runs 3 -Output windows-acceptance.json -TerminalProbe
+      - name: Installer test
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/installer.test.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: herdctrl-windows-acceptance
+          path: windows-acceptance.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: herdctrl-windows-x86_64
+          path: target/release/herdctrl.exe
