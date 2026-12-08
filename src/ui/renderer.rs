@@ -5,17 +5,23 @@
 //! LLVM-linked driver while enumerating devices: lavapipe (software) and RADV. The editor
 //! therefore lets the loader open only the driver of the primary GPU's vendor, and falls back
 //! to OpenGL in a fresh process when no Vulkan device works.
+#[cfg(target_os = "linux")]
 use crate::os::child_env;
 use eframe::{egui_wgpu, wgpu, Renderer};
+#[cfg(target_os = "linux")]
 use std::{os::unix::process::CommandExt, path::Path};
 
 /// Set by the fallback, or by hand, to force the OpenGL renderer.
 const RENDERER_ENV: &str = "HERDCTRL_RENDERER";
 /// Marks a process started by the fallback, so it knows `HERDCTRL_RENDERER` is its own.
+#[cfg(target_os = "linux")]
 const FALLBACK_ENV: &str = "HERDCTRL_RENDERER_FALLBACK";
+#[cfg(target_os = "linux")]
 const DRIVERS_SELECT_ENV: &str = "VK_LOADER_DRIVERS_SELECT";
+#[cfg(target_os = "linux")]
 const DRIVERS_DISABLE_ENV: &str = "VK_LOADER_DRIVERS_DISABLE";
 /// Loader variables through which the user already chose drivers.
+#[cfg(target_os = "linux")]
 const USER_DRIVER_ENVS: [&str; 5] = [
     DRIVERS_SELECT_ENV,
     DRIVERS_DISABLE_ENV,
@@ -24,8 +30,10 @@ const USER_DRIVER_ENVS: [&str; 5] = [
     "VK_ADD_DRIVER_FILES",
 ];
 
+#[cfg(target_os = "linux")]
 const INTEL: u16 = 0x8086;
 /// Vulkan driver manifests (`/usr/share/vulkan/icd.d`) per PCI vendor ID.
+#[cfg(target_os = "linux")]
 const VENDOR_DRIVERS: [(u16, &[&str]); 4] = [
     (INTEL, &["*intel*"]),
     (0x1002, &["*radeon*", "*amd*"]),
@@ -34,6 +42,7 @@ const VENDOR_DRIVERS: [(u16, &[&str]); 4] = [
 ];
 
 /// A DRM device: PCI vendor ID and whether the firmware booted on it (`boot_vga`).
+#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gpu {
     pub vendor: u16,
@@ -43,6 +52,7 @@ pub struct Gpu {
 /// Vendors whose drivers the editor may open. Only the primary GPU's, so a sleeping discrete
 /// GPU is not woken and RADV (which links LLVM) stays closed on hybrid laptops. Without a
 /// primary GPU, an Intel iGPU is preferred, otherwise every vendor counts.
+#[cfg(target_os = "linux")]
 fn wanted_vendors(gpus: &[Gpu]) -> Vec<u16> {
     let pick = |primary_only: bool| -> Vec<u16> {
         let mut vendors: Vec<u16> = gpus
@@ -70,6 +80,7 @@ fn wanted_vendors(gpus: &[Gpu]) -> Vec<u16> {
 /// every other vendor's driver (the loader maps each one it opens, about 2 MB each for Mesa).
 /// Without one, only the LLVM-linked lavapipe and RADV are disabled, so Vulkan stays usable.
 /// RADV itself links LLVM, so AMD systems keep that cost.
+#[cfg(target_os = "linux")]
 pub fn loader_filter(gpus: &[Gpu]) -> (&'static str, String) {
     let vendors = wanted_vendors(gpus);
     let selected: Vec<&str> = VENDOR_DRIVERS
@@ -85,6 +96,7 @@ pub fn loader_filter(gpus: &[Gpu]) -> (&'static str, String) {
 }
 
 /// The DRM devices with a PCI vendor; connectors and platform devices have none.
+#[cfg(target_os = "linux")]
 fn gpus(drm: &Path) -> Vec<Gpu> {
     let Ok(entries) = std::fs::read_dir(drm) else {
         return Vec::new();
@@ -111,6 +123,7 @@ fn use_glow() -> bool {
 /// Restricts the Vulkan drivers the loader opens. Call only for the editor, at the very start
 /// of `main` before any thread exists. A driver choice the user made is left alone. Whatever
 /// this sets is recorded, so programs HerdCtrl starts do not inherit it.
+#[cfg(target_os = "linux")]
 pub fn prepare() {
     if std::env::var_os(FALLBACK_ENV).is_some() {
         child_env::record(vec![RENDERER_ENV, FALLBACK_ENV]);
@@ -127,7 +140,12 @@ pub fn prepare() {
     child_env::record(vec![name]);
 }
 
+/// Windows needs no setup before the window opens.
+#[cfg(windows)]
+pub fn prepare() {}
+
 /// Sets the renderer in `options`: wgpu on Vulkan, or OpenGL after a fallback.
+#[cfg(target_os = "linux")]
 pub fn configure(options: &mut eframe::NativeOptions) {
     if use_glow() {
         options.renderer = Renderer::Glow;
@@ -146,9 +164,38 @@ pub fn configure(options: &mut eframe::NativeOptions) {
         });
 }
 
+/// Windows: wgpu on DX12 (its WARP software adapter is the fallback) or Vulkan, OpenGL only
+/// when asked for with `HERDCTRL_RENDERER=glow`.
+#[cfg(windows)]
+pub fn configure(options: &mut eframe::NativeOptions) {
+    if use_glow() {
+        options.renderer = Renderer::Glow;
+        return;
+    }
+    options.renderer = Renderer::Wgpu;
+    options.wgpu_options.wgpu_setup =
+        egui_wgpu::WgpuSetup::CreateNew(egui_wgpu::WgpuSetupCreateNew {
+            instance_descriptor: wgpu::InstanceDescriptor {
+                backends: wgpu::Backends::DX12 | wgpu::Backends::VULKAN,
+                ..Default::default()
+            },
+            // The editor is small; the integrated GPU is enough.
+            power_preference: wgpu::PowerPreference::LowPower,
+            ..Default::default()
+        });
+}
+
+/// Handles an error from `run_native`. Windows does not restart: DX12 brings a software
+/// adapter, so the error is final.
+#[cfg(windows)]
+pub fn fall_back_to_glow(error: eframe::Error) -> Box<dyn std::error::Error> {
+    error.to_string().into()
+}
+
 /// Handles an error from `run_native`. If wgpu failed to start (no usable Vulkan device),
 /// replaces this process with one that uses OpenGL; eframe reports that before the window is
 /// shown. Any other error, or a failure of OpenGL itself, is returned unchanged.
+#[cfg(target_os = "linux")]
 pub fn fall_back_to_glow(error: eframe::Error) -> Box<dyn std::error::Error> {
     if !matches!(error, eframe::Error::Wgpu(_)) || use_glow() {
         return error.to_string().into();
@@ -169,7 +216,7 @@ pub fn fall_back_to_glow(error: eframe::Error) -> Box<dyn std::error::Error> {
     format!("{error}; starting with OpenGL failed: {failed}").into()
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 

@@ -496,7 +496,27 @@ pub fn store_appearance(appearance: Appearance) -> Result<(), String> {
     std::fs::write(path, raw).map_err(|e| e.to_string())
 }
 
+/// `AppsUseLightTheme`: 0 is dark, any other value light.
+#[cfg(windows)]
+fn theme_from_apps_use_light(value: Option<u32>) -> Option<Theme> {
+    value.map(|light| {
+        if light == 0 {
+            Theme::Dark
+        } else {
+            Theme::Light
+        }
+    })
+}
+
+/// Reads the app light/dark preference from the registry (run on a worker).
+#[cfg(windows)]
+pub fn system_theme() -> Option<Theme> {
+    use crate::os::windows::registry::{read_dword, PERSONALIZE_KEY};
+    theme_from_apps_use_light(read_dword(PERSONALIZE_KEY, "AppsUseLightTheme").ok()?)
+}
+
 /// Reads the desktop's light/dark preference from the XDG settings portal (blocking; run on a worker).
+#[cfg(target_os = "linux")]
 pub fn system_theme() -> Option<Theme> {
     let connection = zbus::blocking::Connection::session().ok()?;
     let reply = connection
@@ -536,6 +556,15 @@ mod tests {
         for p in [dark(), light()] {
             assert_eq!(Tone::Accent.color(&p), p.accent);
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn apps_use_light_theme_maps_to_a_theme() {
+        assert_eq!(theme_from_apps_use_light(Some(0)), Some(Theme::Dark));
+        assert_eq!(theme_from_apps_use_light(Some(1)), Some(Theme::Light));
+        assert_eq!(theme_from_apps_use_light(Some(7)), Some(Theme::Light));
+        assert_eq!(theme_from_apps_use_light(None), None);
     }
 
     #[test]

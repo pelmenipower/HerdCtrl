@@ -1,6 +1,7 @@
 use super::monitor::Bounds;
 use serde::{Deserialize, Serialize};
 use std::{
+    ffi::OsString,
     fs,
     path::{Path, PathBuf},
 };
@@ -49,6 +50,21 @@ pub struct Application {
     pub name: String,
 }
 
+/// The layouts file below `xdg` when that is absolute, else below `base`. Two `join`s keep
+/// the separators uniform on Windows (lock and event names hash this string).
+fn path_from(xdg: Option<OsString>, base: Option<PathBuf>) -> Result<PathBuf, String> {
+    let base = xdg
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or(base.filter(|p| cfg!(target_os = "linux") || p.is_absolute()))
+        .ok_or(if cfg!(windows) {
+            "LOCALAPPDATA and XDG_CONFIG_HOME are unavailable"
+        } else {
+            "HOME and XDG_CONFIG_HOME are unavailable"
+        })?;
+    Ok(base.join("herdctrl").join("layouts.json"))
+}
+
 impl Config {
     /// Append so existing hotkey-to-view indices keep their meaning.
     pub fn duplicate_view(&mut self, index: usize) -> Option<usize> {
@@ -66,13 +82,14 @@ impl Config {
         Some(self.views.len() - 1)
     }
 
+    /// `XDG_CONFIG_HOME` (absolute) else Linux `$HOME/.config`, Windows `%LOCALAPPDATA%`
+    /// (absolute); then `herdctrl/layouts.json`.
     pub fn path() -> Result<PathBuf, String> {
-        let base = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .ok_or("HOME and XDG_CONFIG_HOME are unavailable")?;
-        Ok(base.join("herdctrl/layouts.json"))
+        #[cfg(target_os = "linux")]
+        let base = std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config"));
+        #[cfg(windows)]
+        let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        path_from(std::env::var_os("XDG_CONFIG_HOME"), base)
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -148,7 +165,10 @@ impl Config {
             file.write_all(&bytes)?;
             file.sync_all()?;
             fs::rename(&temp, path)?;
-            fs::File::open(parent)?.sync_all()
+            // Windows cannot open a directory as a file.
+            #[cfg(unix)]
+            fs::File::open(parent)?.sync_all()?;
+            Ok::<(), std::io::Error>(())
         })();
         if result.is_err() {
             let _ = fs::remove_file(&temp);
@@ -260,6 +280,45 @@ mod tests {
         );
         assert!(loaded.views[0].zones[0].command.is_empty());
         assert_eq!(loaded.views[0].zones[0].terminal_command, "herdr");
+    }
+
+    fn absolute(name: &str) -> PathBuf {
+        std::env::temp_dir().join(name)
+    }
+
+    #[test]
+    fn path_prefers_an_absolute_xdg_config_home() {
+        let base = absolute("base");
+        let xdg = absolute("xdg");
+        let layouts = |dir: &Path| dir.join("herdctrl").join("layouts.json");
+        assert_eq!(
+            path_from(Some(xdg.clone().into()), Some(base.clone())).unwrap(),
+            layouts(&xdg)
+        );
+        // A relative or empty XDG_CONFIG_HOME is ignored.
+        for ignored in ["cfg", ""] {
+            assert_eq!(
+                path_from(Some(ignored.into()), Some(base.clone())).unwrap(),
+                layouts(&base)
+            );
+        }
+        assert_eq!(path_from(None, Some(base.clone())).unwrap(), layouts(&base));
+        assert!(path_from(None, None).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_path_has_no_mixed_separators() {
+        let path = path_from(None, Some(PathBuf::from(r"C:\Users\u\AppData\Local\"))).unwrap();
+        assert_eq!(
+            path.to_str().unwrap(),
+            r"C:\Users\u\AppData\Local\herdctrl\layouts.json"
+        );
+        // A relative LOCALAPPDATA is not a usable base.
+        assert_eq!(
+            path_from(None, Some(PathBuf::from("Local"))),
+            Err("LOCALAPPDATA and XDG_CONFIG_HOME are unavailable".into())
+        );
     }
 
     #[test]
