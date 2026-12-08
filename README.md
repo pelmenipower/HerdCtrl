@@ -7,7 +7,7 @@
 **Draw zones on your monitors, assign an app to each, and herd every window into place with one hotkey.**
 
 [![CI](https://github.com/pelmenipower/HerdCtrl/actions/workflows/ci.yml/badge.svg)](https://github.com/pelmenipower/HerdCtrl/actions/workflows/ci.yml)
-![Platform](https://img.shields.io/badge/platform-Ubuntu%20X11%20%7C%20GNOME%2050%20Wayland-E95420)
+![Platform](https://img.shields.io/badge/platform-Ubuntu%20X11%20%7C%20GNOME%2050%20Wayland%20%7C%20Windows%2010%2F11-E95420)
 ![Rust](https://img.shields.io/badge/Rust-egui%20%2F%20eframe-B7410E)
 
 [User guide (English)](docs/manual.md) · [Handbuch (German)](docs/handbuch.md) · [Changelog](CHANGELOG.en.md) · [Änderungen (German)](CHANGELOG.md) · [Measurements](VALIDATION.md) · [Product spec](PRD.md)
@@ -18,7 +18,7 @@
   <img src="docs/images/screenshot-editor.png" alt="HerdCtrl editor with a view called Workstation: five zones on four monitors, the zone list in launch order and the properties of a Ptyxis terminal running herdr" width="100%">
 </p>
 
-HerdCtrl is a small native Linux app for people who open the same window setup every day: browsers, editors and terminals running specific programs, spread over several monitors. You draw the setup once as a **view**. A click or a global hotkey then starts what is missing and moves every window into its zone. Windows that are already open are reused.
+HerdCtrl is a small native app for Linux and Windows for people who open the same window setup every day: browsers, editors and terminals running specific programs, spread over several monitors. You draw the setup once as a **view**. A click or a global hotkey then starts what is missing and moves every window into its zone. Windows that are already open are reused.
 
 It is written in Rust with `egui`, has no Electron or Node.js runtime, and keeps its configuration in one readable JSON file.
 
@@ -33,6 +33,7 @@ It is written in Rust with `egui`, has no Electron or Node.js runtime, and keeps
 - **Respects panels and docks:** on GNOME, zones fill each monitor's work area, so the top bar and a fixed dock stay visible.
 - **Multi-monitor aware:** negative offsets, mixed resolutions and scaling. **Identify monitors** shows the matching number on every screen.
 - **One-command install and updates:** `install.sh` and `herdctrl-update` install per user, verify checksums, and the tray and editor tell you when a new release is out.
+- **Windows 10 and 11:** the same editor, tray and hotkeys run natively on Windows, installed per user with `install.ps1` and no administrator rights.
 - **Dark, light or system appearance:** Inter and JetBrains Mono are embedded, and the system setting is read from the XDG settings portal.
 
 ## Screenshots
@@ -72,17 +73,26 @@ These images are rendered from the real editor code with fixed sample data, not 
 |---|---|
 | Ubuntu **X11** with an EWMH window manager | Supported. Uses `xrandr` and `wmctrl`. |
 | **GNOME 50 on Wayland** | Supported with the bundled HerdCtrl Shell extension. Native Wayland and XWayland windows. |
+| **Windows 10/11** (x86_64) | Supported. Per-user install with `install.ps1`; see [HerdCtrl on Windows](docs/manual.md#herdctrl-on-windows). |
 | Other Wayland compositors (KDE, Hyprland, Sway, …) | Not supported. HerdCtrl says so instead of silently trying. |
 
 ## Install
 
-For releases from 0.2.0 on, one command installs HerdCtrl for the current user and verifies the download:
+On Linux, for releases from 0.2.0 on, one command installs HerdCtrl for the current user and verifies the download:
 
 ```sh
 curl -fsSL https://github.com/pelmenipower/HerdCtrl/releases/latest/download/install.sh | bash
 ```
 
-Update later with `herdctrl-update`, from the tray menu or with the editor's update pill; remove it with `herdctrl-update --uninstall` (`--purge` also removes the configuration). The daily update check can be turned off; see the [user guide](docs/manual.md#update-check-and-privacy). Windows will follow later.
+Update later with `herdctrl-update`, from the tray menu or with the editor's update pill; remove it with `herdctrl-update --uninstall` (`--purge` also removes the configuration). The daily update check can be turned off; see the [user guide](docs/manual.md#update-check-and-privacy).
+
+On Windows 10/11, run this in PowerShell (per user, no administrator rights):
+
+```powershell
+irm https://github.com/pelmenipower/HerdCtrl/releases/latest/download/install.ps1 | iex
+```
+
+The executable is not code-signed, so SmartScreen may warn on first start; see the [user guide](docs/manual.md#install-on-windows).
 
 ## Install from source
 

@@ -4,6 +4,14 @@ All notable changes to HerdCtrl. Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md).
 
 ## [Unreleased]
 
+### Windows
+
+- New: HerdCtrl runs on Windows 10 and 11 (x86_64): editor, tray, global hotkeys, launching and placing windows by process ID. The hotkey key is called **Win**; `Ctrl+Alt+…` is recommended because Windows reserves many Win combinations, and the tray reports taken combinations.
+- New: per-user installer `install.ps1` (one `irm | iex` command, no administrator rights) with `-Check`, `-Version`, `-Archive`, `-Reinstall`, `-Uninstall` and `-Purge`, and `herdctrl-update.ps1`, also reachable from the tray menu. It installs to `%LOCALAPPDATA%\Programs\HerdCtrl`, adds a Start menu entry and the user `PATH`, and verifies downloads against `SHA256SUMS`. The executable is not code-signed, so SmartScreen may warn.
+- New: layouts live in `%LOCALAPPDATA%\herdctrl\layouts.json` (`XDG_CONFIG_HOME` takes precedence); **Start at login** uses the `HKCU\...\Run` registry key, which Windows lists under *Settings › Apps › Startup*.
+- New: terminal zones use a classic console (`conhost.exe`) by default, or Alacritty, WezTerm, mintty or ConEmu when installed. Windows Terminal windows are not moved.
+- Known limits: Microsoft Store apps are missing from the application picker (use **Custom command**); windows of programs running as administrator cannot be moved; windows on other virtual desktops and running terminal windows with a script are not reused.
+
 ### Installation and updates
 
 - New: per-user installer `install.sh` (one `curl | bash` command) and `herdctrl-update` with `--check`, `--reinstall`, `--extension`, `--uninstall` and `--purge`. Downloads are verified against `SHA256SUMS`; `--archive` for a local file does not check checksums. It works for releases from 0.2.0 on.
