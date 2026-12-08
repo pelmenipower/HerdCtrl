@@ -1,7 +1,5 @@
 //! Per-user registry access (HKCU only). Blocking but cheap; the tray and the theme read
 //! single values.
-// The Run-key helpers are first used by the Windows tray's autostart (next wave); T7 drops this.
-#![allow(dead_code)]
 use super::wide;
 use windows::{
     core::PCWSTR,
