@@ -10,6 +10,7 @@ Die Oberfläche ist englisch. Bedienelemente stehen hier mit ihrem Namen in der 
 
 - [Installation](#installation)
 - [Update und Deinstallation](#update-und-deinstallation)
+- [HerdCtrl unter Windows](#herdctrl-unter-windows)
 - [Erster Start](#erster-start)
 - [Der Editor](#der-editor)
 - [Views](#views)
@@ -33,15 +34,13 @@ Die Oberfläche ist englisch. Bedienelemente stehen hier mit ihrem Namen in der 
 |---|---|---|---|
 | Ubuntu **X11**, EWMH-Fenstermanager | `wmctrl` | `xrandr --verbose` | X11-Tastengriffe (physische Tastencodes) |
 | **GNOME 50 unter Wayland** | HerdCtrl-Shell-Erweiterung (Mutter-API) | Erweiterung: Anschlüsse, logische Rechtecke, Skalierung, Arbeitsbereich | Compositor-Griffe über die Erweiterung (aktuelles Tastaturlayout) |
-| **Windows 10/11** (x86_64) | Win32-Fenster-API (nie über den Titel, PID wird geprüft) | Windows-Anzeigeeinstellungen: Anschlüsse, Arbeitsbereich, Skalierung | Tastengriffe des Tray-Prozesses (siehe [Globale Hotkeys](#globale-hotkeys)) |
+| **Windows 10/11** (x86_64) | Win32-API, Zuordnung über die Prozess-ID (vor jedem Verschieben geprüft) | `EnumDisplayMonitors`: Gerät `DISPLAYn`, Arbeitsbereich, Skalierung | Hotkeys, die der Tray bei Windows registriert |
 
 Andere Wayland-Compositoren erkennt HerdCtrl und meldet sie als **Wayland · unsupported**. Wayland-Fenster steuert HerdCtrl nie über `wmctrl`.
 
 Der Editor selbst läuft unter Linux über X11 bzw. XWayland. Unter GNOME schränkt das nicht ein, welche Fenster er steuern kann: native Wayland- und XWayland-Fenster gehen beide.
 
 ### Renderer
-
-Unter Windows zeichnet der Editor mit wgpu (DX12 oder Vulkan, mit WARP als Rückfall ohne GPU-Treiber). `HERDCTRL_RENDERER=glow` wählt OpenGL und braucht weniger Speicher. Der Rest dieses Abschnitts gilt für Linux.
 
 Der Editor zeichnet mit **Vulkan** (wgpu) und lässt den Vulkan-Loader nur den Treiber der **primären GPU** öffnen (die, auf der die Firmware gestartet hat, laut `/sys/class/drm`). So wird LLVM nicht geladen, das der OpenGL-Treiber von Mesa und der Software-Treiber lavapipe brauchen, und der Editor bleibt bei 29 bis 31 statt etwa 85 MB. Auf Laptops mit zusätzlicher dedizierter GPU bleibt diese im Ruhezustand.
 
@@ -85,31 +84,6 @@ Exit-Codes: 0 Erfolg oder nichts zu tun, 1 Fehler, 2 falsche Bedienung, 10 Updat
 
 Der Installer gibt es erst ab Release 0.2.0. Release 0.1.0 hat noch keinen; dafür gilt weiter [Aus dem Quellcode bauen](#aus-dem-quellcode-bauen) oder das Tarball unter [Download prüfen](#download-prüfen).
 
-### Installieren unter Windows
-
-Für Windows 10 oder 11 (x86_64). In PowerShell:
-
-```powershell
-irm https://github.com/pelmenipower/HerdCtrl/releases/latest/download/install.ps1 | iex
-```
-
-Der Installer arbeitet nur für deinen Benutzer, ohne Adminrechte. Er installiert nach `%LOCALAPPDATA%\Programs\HerdCtrl`, legt einen Eintrag im Startmenü an und trägt den Ordner in den Benutzer-`PATH` ein, damit `herdctrl` im Terminal funktioniert. Die Prüfsummen stehen in `SHA256SUMS` im Release.
-
-Optionen (an `install.ps1` übergeben, etwa nach dem Herunterladen der Datei):
-
-| Option | Wirkung |
-|---|---|
-| `-Version X.Y.Z` | Dieses Release statt des neuesten installieren |
-| `-Archive PATH` | Lokales Archiv installieren. **Prüft keine Prüfsummen**; nimm nur Dateien, denen du vertraust. |
-| `-Check` | Installierte und neueste Version melden |
-| `-Reinstall` | Auch installieren, wenn diese Version schon installiert ist |
-| `-Uninstall` | HerdCtrl entfernen; deine Layouts bleiben |
-| `-Purge` | Mit `-Uninstall`: zusätzlich die Konfiguration löschen |
-
-Die `herdctrl.exe` ist nicht signiert. Windows SmartScreen kann deshalb beim ersten Start warnen. Ob ein Download echt ist, zeigen die Prüfsummen in `SHA256SUMS`.
-
-Ein Update geht mit demselben Einzeiler oder mit `herdctrl-update.ps1`, auch über **Update to X…** im Tray-Menü.
-
 ### Aus dem Quellcode bauen
 
 Installiere eine stabile Rust-Toolchain mit [rustup](https://rustup.rs), dann:
@@ -140,7 +114,7 @@ cosign verify-blob --bundle SHA256SUMS.sigstore.json \
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-Alternativ prüft `gh attestation verify herdctrl-v0.1.0-linux-x86_64.tar.gz --repo pelmenipower/HerdCtrl` die Build-Bescheinigung von GitHub. Linux warnt beim Start nicht vor unsignierten Programmen. Ob ein Download echt ist, zeigen deshalb nur diese Prüfungen. Windows-Versionen und deren Codesignatur gibt es noch nicht.
+Alternativ prüft `gh attestation verify herdctrl-v0.1.0-linux-x86_64.tar.gz --repo pelmenipower/HerdCtrl` die Build-Bescheinigung von GitHub. Linux warnt beim Start nicht vor unsignierten Programmen. Ob ein Download echt ist, zeigen deshalb nur diese Prüfungen. Windows-Versionen sind unter [HerdCtrl unter Windows](#herdctrl-unter-windows) beschrieben; sie sind nicht signiert.
 
 ### GNOME-50-Erweiterung
 
@@ -175,8 +149,6 @@ Ohne Quellbaum (Installation per Installer) holt `herdctrl-update --extension` d
 Der Tray nutzt das StatusNotifierItem-Protokoll. GNOME zeigt ihn nur mit der AppIndicator-Erweiterung an (`ubuntu-appindicators@ubuntu.com`, unter Ubuntu standardmäßig an). Ohne Tray-Host funktionieren die Hotkeys trotzdem, nur das Symbol fehlt. Es erscheint, sobald ein Host da ist, zum Beispiel nach dem Entsperren.
 
 ## Update und Deinstallation
-
-Unter Windows siehe [Installieren unter Windows](#installieren-unter-windows): Update mit dem Einzeiler oder `herdctrl-update.ps1`, Deinstallation mit `install.ps1 -Uninstall` (und `-Purge`).
 
 ### Update
 
@@ -213,6 +185,61 @@ Der Tray fragt höchstens einmal pro Tag per HTTPS bei github.com nach dem neues
 - Ausschalten: Haken **Check for updates daily** im Tray-Menü wegnehmen, oder `HERDCTRL_NO_UPDATE_CHECK` setzen (zum Beispiel `HERDCTRL_NO_UPDATE_CHECK=1`). Mit der Variablen (jeder nichtleere Wert außer `0`) ist der Haken ausgegraut und es gibt keine Anfrage; `0` oder leer schalten die Prüfung nicht ab.
 - Ergebnis und Einstellung stehen in `~/.config/herdctrl/update.json` (siehe [Dateien](#dateien)). Ist die Datei ungültig, steht der Haken auf „aus“, bleibt aber bedienbar; Einschalten schreibt eine neue Datei.
 - `herdctrl --version` gibt die Version aus, `herdctrl --help` die Aufrufe (`--tray`, `--version`, `--help`).
+
+## HerdCtrl unter Windows
+
+HerdCtrl läuft unter Windows 10 und 11 (x86_64) mit demselben Editor, denselben Views, demselben Tray und denselben Hotkeys. Alles oben zu Zonen, Views und zum Start von Anwendungen gilt auch hier; dieser Abschnitt nennt, was anders ist.
+
+### Installieren unter Windows
+
+Ein Befehl in PowerShell installiert HerdCtrl für den aktuellen Benutzer:
+
+```powershell
+irm https://github.com/pelmenipower/HerdCtrl/releases/latest/download/install.ps1 | iex
+```
+
+Der Installer legt das Programm in `%LOCALAPPDATA%\Programs\HerdCtrl` ab, legt einen Eintrag im Startmenü an und trägt den Ordner in deinen Benutzer-`PATH` ein. Er braucht keine Adminrechte. Öffne danach ein neues Terminal, damit `herdctrl` gefunden wird.
+
+`install.ps1` kennt diese Optionen (als Datei ausführen, um sie zu übergeben, etwa `.\install.ps1 -Check`):
+
+| Option | Wirkung |
+|---|---|
+| `-Check` | Installierte und neueste Version melden; Exit-Code 10, wenn ein Update verfügbar ist |
+| `-Version X.Y.Z` | Dieses Release statt des neuesten installieren |
+| `-Archive PATH` | Lokale Release-ZIP installieren. **Prüft keine Prüfsummen**; nimm nur Dateien, denen du vertraust. |
+| `-Reinstall` | Auch installieren, wenn diese Version schon installiert ist |
+| `-Uninstall` | Programm, Startmenü-Eintrag und `PATH`-Eintrag entfernen; deine Layouts bleiben |
+| `-Purge` | Mit `-Uninstall`: zusätzlich die Konfiguration löschen |
+
+Downloads werden gegen `SHA256SUMS` geprüft, bevor etwas installiert wird, und zusätzlich gegen die Sigstore-Signatur, wenn `cosign` installiert ist. Der Installer legt außerdem `herdctrl-update` (einen kleinen Aufrufer für `herdctrl-update.ps1`) in den Installationsordner, damit es im `PATH` liegt.
+
+**Update:** den Einzeiler noch einmal ausführen, `herdctrl-update` aufrufen oder `herdctrl-update.ps1` aus dem Installationsordner starten. Das Tray-Menü bietet **Update to X…**, wenn ein neueres Release existiert. Ein Update installiert das nächste Release mit dem Installer-Skript, das schon auf dem Rechner liegt, und ersetzt dieses Skript dabei; Änderungen am Installer wirken deshalb erst ein Update später.
+
+**SmartScreen:** Die Exe ist nicht signiert, deshalb kann Windows SmartScreen beim ersten Start warnen. Vergleiche den Download mit `SHA256SUMS` aus dem Release und wähle dann *Weitere Informationen › Trotzdem ausführen*.
+
+### Besonderheiten unter Windows
+
+- **Dateien:** Die Layouts liegen in `%LOCALAPPDATA%\herdctrl\layouts.json`, neben `ui.json` und `update.json`. Ist `XDG_CONFIG_HOME` gesetzt, hat es Vorrang. Die Sperren für Editor und Tray sind `herdctrl-{tray,editor}-<hash>.lock` in `%TEMP%`.
+- **Autostart:** **Start at login** schreibt einen Wert unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Unter *Einstellungen › Apps › Autostart* kann Windows ihn ein- und ausschalten.
+- **Tray:** Das Symbol erscheint im Infobereich der Taskleiste, und **Quit HerdCtrl** beendet den Tray.
+- **Hotkeys:** Die Taste heißt **Win**. Viele Win-Kombinationen hat Windows selbst reserviert; empfohlen sind Kombinationen mit `Ctrl+Alt+…`. Ist eine Kombination schon belegt, meldet der Tray das.
+- **Terminals:** Standard ist eine klassische Konsole (`conhost.exe`), weil alle Fenster von Windows Terminal in einem gemeinsamen Windows-Terminal-Prozess liegen und sich nicht sicher zuordnen und platzieren lassen. Ist Alacritty, WezTerm, mintty oder ConEmu installiert, bevorzugt HerdCtrl diesen Emulator. Wer Windows Terminal ausdrücklich wählt, bekommt Fenster, die HerdCtrl nicht verschiebt. Dasselbe gilt unter Windows 11 für Eingabeaufforderung, Windows PowerShell und PowerShell als Terminal oder Anwendung (siehe [Grenzen unter Windows](#grenzen-unter-windows)).
+- **Renderer:** Standard ist wgpu (DX12 oder Vulkan, mit WARP als Rückfall ohne GPU-Treiber). `HERDCTRL_RENDERER=glow` nutzt OpenGL und spart Speicher.
+
+### Grenzen unter Windows
+
+- Microsoft-Store-Apps (MSIX, zum Beispiel Editor, Rechner und unter Windows 11 Windows Terminal) fehlen in der Anwendungsauswahl. Nimm stattdessen **Custom command**.
+- **Eingabeaufforderung, PowerShell und Windows Terminal:** Unter Windows 11 ist Windows Terminal das Standard-Terminal, und ein Konsolenprogramm, das ein neues Konsolenfenster braucht (`cmd.exe`, PowerShell), wird an den laufenden Windows-Terminal-Prozess übergeben. Wählst du **Command Prompt**, **Windows PowerShell** oder **Windows Terminal** als Terminal oder Anwendung einer Zone, öffnet sich das Fenster, gehört aber diesem Prozess und nicht HerdCtrl. HerdCtrl platziert es daher nicht und meldet nach 5 s *No new … window appeared*. Nimm stattdessen das Standard-Terminal von HerdCtrl oder einen anderen Emulator, oder stelle unter *Einstellungen › Datenschutz und Sicherheit › Für Entwickler › Terminal* **Windows-Konsolenhost** ein.
+- HerdCtrl kann Fenster von Programmen, die als Administrator laufen, nicht verschieben. Starte HerdCtrl selbst nicht als Administrator.
+- Fenster auf anderen virtuellen Desktops werden nicht wiederverwendet.
+- Laufende Terminalfenster mit Skript werden nicht wiederverwendet.
+
+### Fehlerbehebung unter Windows
+
+- Mit `herdctrl --version` in einem Terminal siehst du, welche Version installiert ist.
+- Beende den Tray über sein Menü (**Quit HerdCtrl**), bevor du neu installierst oder Dateien löschst.
+- Meldet der Tray, dass ein Hotkey belegt ist, nimm eine andere Kombination auf, am besten `Ctrl+Alt+…`.
+- Eine Zone mit Terminal meldet *No new … window appeared*: Windows Terminal oder das Konsolenprogramm hat das Fenster übernommen, siehe [Grenzen unter Windows](#grenzen-unter-windows).
 
 ## Erster Start
 
@@ -294,6 +321,8 @@ Anwendungen starten direkt, ohne Shell. Neue Fenster von Ptyxis und GNOME Text E
 
 Wähle ein Terminal (zum Beispiel **Ptyxis**) und trage unter **Program in terminal** das Programm ein, etwa `herdr` oder `htop`. HerdCtrl öffnet das Terminal und startet das Programm darin über `sh -c`. Ein späterer Start findet das Terminal, in dem dieses Programm noch läuft, und verschiebt es nur.
 
+Unter Windows gilt das mit einer anderen Shell und einer Einschränkung für Eingabeaufforderung, PowerShell und Windows Terminal; siehe [HerdCtrl unter Windows](#herdctrl-unter-windows).
+
 ### Eigene Befehle
 
 **Advanced → Custom command** führt eine Befehlszeile über `sh -c` mit deinen Benutzerrechten aus. Sie ersetzt die Anwendungsauswahl. Trage nur Befehle ein, denen du vertraust.
@@ -327,8 +356,6 @@ Unter GNOME füllen Zonen den **Arbeitsbereich** jedes Monitors: Obere Leiste un
 1. Neben dem View-Namen auf **Record** (oder **Change**) klicken.
 2. Die ganze Kombination drücken, zum Beispiel **Super+Alt** halten und **D** drücken. Mindestens ein Modifikator (Super, Strg, Alt oder Umschalt) ist nötig.
 3. **Save**. Der Tray übernimmt neue Hotkeys nach etwa einer Sekunde. Bis dahin steht im Kopf *save to apply hotkeys*.
-
-Unter Windows heißt die Taste **Win**. Viele Win-Kombinationen hat Windows selbst reserviert; empfohlen sind Kombinationen mit `Ctrl+Alt+…`. Ist eine Kombination schon belegt, meldet der Tray das.
 
 **Escape** oder **Cancel** beendet die Aufnahme, ebenso ein Klick in ein Textfeld. Nicht unterstützte Tasten zeigen einen Hinweis. **Clear** entfernt den Hotkey. Gespeichert wird er als Text, zum Beispiel `Super+Alt+KeyD`.
 
@@ -387,7 +414,6 @@ Programme, die sich selbst aktualisieren (die laufende Programmdatei erscheint a
 | **Check for updates daily** | Schaltet die tägliche Update-Prüfung (siehe [Update-Prüfung und Datenschutz](#update-prüfung-und-datenschutz)). |
 | **Quit HerdCtrl** | Beendet den Tray und gibt die Hotkeys frei. |
 
-- Unter Windows erscheint das Symbol im Infobereich der Taskleiste. **Start at login** schreibt dort einen Wert unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (unter *Einstellungen › Apps › Autostart* kannst du ihn ein- und ausschalten), und **Quit HerdCtrl** beendet den Tray.
 - Der Editor startet beim Öffnen auch den Tray, falls er nicht läuft. Speichern im Editor startet ihn wieder, falls du ihn beendet hattest.
 - Der Tray lädt `layouts.json` etwa eine Sekunde nach jeder Änderung neu, auch wenn du die Datei von Hand bearbeitest.
 - Pro Layout-Datei läuft nur ein Tray, ein zweiter beendet sich.
@@ -408,8 +434,9 @@ Das runde Symbol im Kopf wechselt zwischen **System**, **Dark** und **Light**. M
 | `~/.config/herdctrl/update.json` | Update-Prüfung: Einstellung, Zeit der letzten Prüfung, neueste Version, zuletzt gemeldete Version |
 | `~/.local/share/herdctrl/installed-version` | Stempel des Installers mit der installierten Version |
 | `~/.config/autostart/herdctrl.desktop` | Existiert, solange **Start at login** an ist |
-| `%LOCALAPPDATA%\herdctrl\layouts.json` | Windows: Ort der Layouts, die übrigen Dateien liegen im selben Ordner. Ist `XDG_CONFIG_HOME` gesetzt, hat es Vorrang. |
+| `%LOCALAPPDATA%\herdctrl\layouts.json` | Windows: Ort der Layouts; `ui.json` und `update.json` liegen im selben Ordner. Ist `XDG_CONFIG_HOME` gesetzt, hat es Vorrang. |
 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` | Windows: Wert, solange **Start at login** an ist |
+| `%TEMP%\herdctrl-{tray,editor}-<hash>.lock` | Windows: Sperren für Editor und Tray |
 | `$XDG_RUNTIME_DIR/herdctrl-{tray,editor}-<hash>.lock` | Sperren für Editor und Tray, ein Paar je Layout-Datei (der Hash ist FNV-1a über den Pfad und bleibt zwischen Toolchains gleich) |
 
 ### layouts.json
@@ -462,11 +489,7 @@ Unbekannte Felder werden abgelehnt. Gespeichert wird über eine private Zwischen
 - Eine Anwendungszone und ein eigener Befehl für **dasselbe Programm** in einer View werden nicht unterstützt, weil sich ihre Fenster nicht sicher unterscheiden lassen.
 - Fenstermanager und Programme können Mindestgrößen erzwingen oder Rahmen hinzufügen. Pixelgenaue Außenmaße hängen deshalb vom Desktop ab.
 - Sehr kurzlebige Startprozesse können enden, bevor HerdCtrl ihre Kinder sieht.
-- **Windows, Terminals:** Standard ist eine klassische Konsole (`conhost.exe`). Fenster von Windows Terminal landen im gemeinsamen Windows-Terminal-Prozess und lassen sich nicht sicher zuordnen und platzieren. Ist Alacritty, WezTerm, mintty oder ConEmu installiert, bevorzugt HerdCtrl diesen Emulator. Wer Windows Terminal ausdrücklich wählt, bekommt Fenster, die HerdCtrl nicht verschiebt.
-- **Windows, Anwendungen:** Microsoft-Store-Apps (MSIX, zum Beispiel Editor, Rechner und unter Windows 11 Windows Terminal) fehlen in der Anwendungsauswahl; als Ausweg bleibt **Custom command**.
-- **Windows, Rechte:** Fenster von Programmen, die als Administrator laufen, kann HerdCtrl nicht verschieben. Starte HerdCtrl selbst nicht als Administrator.
-- **Windows, Desktops:** Fenster auf anderen virtuellen Desktops werden nicht wiederverwendet. Laufende Terminalfenster mit Skript werden ebenfalls nicht wiederverwendet.
-- **Windows, Renderer:** Standard ist wgpu (DX12/Vulkan); `HERDCTRL_RENDERER=glow` spart Speicher.
+- Unter Windows 11 öffnen sich Fenster von Eingabeaufforderung, PowerShell und Windows Terminal im Windows-Terminal-Prozess und werden nicht platziert; siehe [Grenzen unter Windows](#grenzen-unter-windows).
 - Noch nicht geprüft: absolute Fensterursprünge nativer Wayland-Fenster, gebrochene Skalierung und das Ein- und Ausstecken von Monitoren unter GNOME.
 
 ## Fehlerbehebung
@@ -480,10 +503,6 @@ Unbekannte Felder werden abgelehnt. Gespeichert wird über eine private Zwischen
 | Hotkey tut nichts | Tray-Anzeige im Kopf prüfen, nach der Aufnahme speichern und auf eine Konflikt-Benachrichtigung achten. Eventuell belegt der Desktop die Kombination. |
 | Eine Zone meldet immer *No new … window appeared* | Die Anwendung holt nur ihr vorhandenes Fenster nach vorn. Ein Fenster je Anwendung verwenden oder einen eigenen Befehl mit Neues-Fenster-Option. |
 | Editorfenster bleibt leer, zeigt Darstellungsfehler oder stürzt ab | Mit `HERDCTRL_RENDERER=glow` starten, um OpenGL zu nutzen, und GPU und Treiber melden. |
-| Windows: Welche Version läuft? | `herdctrl --version` in einem Terminal aufrufen. |
-| Windows: Der Tray läuft noch | Über sein Menü mit **Quit HerdCtrl** beenden. |
-| Windows: Hotkey wird als belegt gemeldet | Eine andere Kombination wählen, am besten `Ctrl+Alt+…`. |
-| Windows: SmartScreen warnt beim Start | Die Exe ist nicht signiert; Prüfsummen mit `SHA256SUMS` vergleichen. |
 | Zonen überdecken die obere Leiste | Erweiterung aktualisieren und ab- und wieder anmelden, damit sie den Arbeitsbereich meldet. |
 
 ## Entwicklung

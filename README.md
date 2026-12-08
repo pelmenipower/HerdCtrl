@@ -34,7 +34,7 @@ It is written in Rust with `egui`, has no Electron or Node.js runtime, and keeps
 - **Multi-monitor aware:** negative offsets, mixed resolutions and scaling. **Identify monitors** shows the matching number on every screen.
 - **One-command install and updates:** `install.sh` and `herdctrl-update` install per user, verify checksums, and the tray and editor tell you when a new release is out.
 - **Windows 10 and 11:** the same editor, tray and hotkeys run natively on Windows, installed per user with `install.ps1` and no administrator rights.
-- **Dark, light or system appearance:** Inter and JetBrains Mono are embedded, and the system setting is read from the XDG settings portal.
+- **Dark, light or system appearance:** Inter and JetBrains Mono are embedded, and the system setting is read from the XDG settings portal on Linux and the Windows app theme setting on Windows.
 
 ## Screenshots
 
