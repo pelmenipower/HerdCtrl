@@ -4,6 +4,15 @@ Alle nennenswerten Änderungen an HerdCtrl. English version: [CHANGELOG.en.md](C
 
 ## [Unveröffentlicht]
 
+### Windows
+
+- Neu: HerdCtrl läuft unter Windows 10 und 11 (x86_64) neben X11 und GNOME 50: Editor, Tray mit Menü und Hotkeys, Start der Views und Platzierung der Fenster über die Win32-Fenster-API, Zuordnung per PID statt Titel.
+- Neu: Installation für den Benutzer ohne Adminrechte per Einzeiler (`irm https://github.com/pelmenipower/HerdCtrl/releases/latest/download/install.ps1 | iex`) nach `%LOCALAPPDATA%\Programs\HerdCtrl`, mit Startmenü-Eintrag und Eintrag im Benutzer-`PATH`. Optionen `-Check`, `-Version`, `-Archive`, `-Reinstall`, `-Uninstall`, `-Purge`. Update mit dem Einzeiler oder `herdctrl-update.ps1`, auch über das Tray-Menü. Die Exe ist nicht signiert (SmartScreen); Prüfsummen in `SHA256SUMS`.
+- Neu: Layouts unter `%LOCALAPPDATA%\herdctrl\layouts.json` (`XDG_CONFIG_HOME` hat Vorrang). **Start at login** schreibt einen Wert unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+- Neu: Hotkeys mit der Taste „Win“. Belegte Kombinationen meldet der Tray; empfohlen sind `Ctrl+Alt+…`.
+- Neu: Als Standard-Terminal dient eine klassische Konsole (`conhost.exe`); Alacritty, WezTerm, mintty und ConEmu werden bevorzugt, wenn sie installiert sind. Fenster von Windows Terminal lassen sich nicht sicher zuordnen und werden nicht verschoben; unter Windows 11 gilt das auch für Eingabeaufforderung und PowerShell, die sich im Windows-Terminal-Prozess öffnen. Abhilfe: das Standard-Terminal von HerdCtrl nutzen oder in den Windows-Einstellungen den Windows-Konsolenhost als Terminal wählen.
+- Grenzen: Microsoft-Store-Apps fehlen in der Anwendungsauswahl (Ausweg **Custom command**). Fenster von Administrator-Programmen, von anderen virtuellen Desktops und laufende Terminalfenster mit Skript werden nicht verschoben oder wiederverwendet. Der Renderer ist standardmäßig wgpu; `HERDCTRL_RENDERER=glow` spart Speicher.
+
 ### Installation und Updates
 
 - Neu: Installation für den Benutzer per Einzeiler (`curl -fsSL https://github.com/pelmenipower/HerdCtrl/releases/latest/download/install.sh | bash`) nach `~/.local/bin`, mit Prüfsummen (und Sigstore-Signatur, wenn `cosign` da ist), Desktop-Eintrag, Icons, GNOME-Erweiterung und fehlenden Laufzeitpaketen über APT. Gibt es ab Release 0.2.0.

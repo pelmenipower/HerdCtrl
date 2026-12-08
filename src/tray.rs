@@ -6,20 +6,14 @@ use crate::{
         launcher::{self, Report},
         update::{self, State},
     },
-    os::{gnome, Backend},
+    os::SUPER_LABEL,
 };
 use global_hotkey::{hotkey::HotKey, GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use ksni::{blocking::TrayMethods, menu::*, Icon, MenuItem};
 use std::{
-    collections::HashMap,
     fs::{self, File},
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, RecvTimeoutError, Sender},
-    },
+    sync::mpsc::{self, Receiver, Sender},
     thread,
     time::{Duration, Instant, SystemTime},
 };
@@ -27,6 +21,18 @@ use std::{
 const TRAY_LOCK: &str = "tray";
 pub const EDITOR_LOCK: &str = "editor";
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as platform;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use self::windows as platform;
+pub use platform::{autostart_enabled, set_autostart};
+use platform::{idle, install_stop, stop_requested, Hotkeys, Icon, Notifier};
+
+#[derive(Clone, Debug, PartialEq)]
 enum Message {
     Launch(usize),
     Edit,
@@ -48,6 +54,99 @@ enum UpdateCheck {
     Off,
     /// `HERDCTRL_NO_UPDATE_CHECK` is set or `update.json` is invalid.
     Unavailable,
+}
+
+/// One tray menu row, the same on every platform.
+#[derive(Clone, Debug, PartialEq)]
+enum MenuEntry {
+    /// `message: None` only for the disabled "No views yet" row.
+    Item {
+        label: String,
+        enabled: bool,
+        message: Option<Message>,
+    },
+    Check {
+        label: String,
+        checked: bool,
+        enabled: bool,
+        message: Message,
+    },
+    Separator,
+}
+
+/// What the tray icon shows; the platform icon keeps one and rebuilds its menu from it.
+#[derive(Clone, Debug, PartialEq)]
+struct MenuState {
+    /// Unescaped labels, indexed like `Config::views`.
+    views: Vec<String>,
+    autostart: bool,
+    update: Option<update::Version>,
+    update_check: UpdateCheck,
+}
+
+impl MenuState {
+    fn entries(&self) -> Vec<MenuEntry> {
+        menu_entries(&self.views, self.update, self.update_check, self.autostart)
+    }
+}
+
+/// Rows in the order of the tray menu; platforms only translate them.
+fn menu_entries(
+    views: &[String],
+    update: Option<update::Version>,
+    check: UpdateCheck,
+    autostart: bool,
+) -> Vec<MenuEntry> {
+    let mut entries: Vec<MenuEntry> = views
+        .iter()
+        .enumerate()
+        .map(|(index, label)| MenuEntry::Item {
+            label: label.clone(),
+            enabled: true,
+            message: Some(Message::Launch(index)),
+        })
+        .collect();
+    if entries.is_empty() {
+        entries.push(MenuEntry::Item {
+            label: "No views yet".into(),
+            enabled: false,
+            message: None,
+        });
+    }
+    entries.push(MenuEntry::Separator);
+    if let Some(version) = update {
+        entries.push(MenuEntry::Item {
+            label: update_label(version),
+            enabled: true,
+            message: Some(Message::Update),
+        });
+    }
+    entries.extend([
+        MenuEntry::Item {
+            label: "Edit layouts…".into(),
+            enabled: true,
+            message: Some(Message::Edit),
+        },
+        MenuEntry::Check {
+            label: "Start at login".into(),
+            checked: autostart,
+            enabled: true,
+            message: Message::Autostart(!autostart),
+        },
+        MenuEntry::Check {
+            label: "Check for updates daily".into(),
+            checked: check == UpdateCheck::On,
+            enabled: check != UpdateCheck::Unavailable,
+            message: Message::UpdateCheck(check != UpdateCheck::On),
+        },
+        MenuEntry::Separator,
+        MenuEntry::Item {
+            label: "Quit HerdCtrl".into(),
+            enabled: true,
+            message: Some(Message::Quit),
+        },
+    ]);
+    entries
 }
 
 fn update_label(version: update::Version) -> String {
@@ -203,36 +302,6 @@ impl Updates {
     }
 }
 
-static STOP: AtomicBool = AtomicBool::new(false);
-
-extern "C" fn request_stop(_signal: libc::c_int) {
-    // Only an atomic store: everything else is unsafe inside a signal handler.
-    STOP.store(true, Ordering::Relaxed);
-}
-
-/// SIGTERM, SIGINT and SIGHUP end the run loop through the normal shutdown.
-fn handle_stop_signals() -> Result<(), String> {
-    // SAFETY: the handler only stores to a lock-free atomic; the sigaction struct is
-    // zeroed and fully set up before use. SA_RESTART keeps other threads' blocking
-    // calls (zbus, global-hotkey, ksni) from failing with EINTR.
-    unsafe {
-        let mut action: libc::sigaction = std::mem::zeroed();
-        action.sa_sigaction = request_stop as extern "C" fn(libc::c_int) as libc::sighandler_t;
-        action.sa_flags = libc::SA_RESTART;
-        libc::sigemptyset(&mut action.sa_mask);
-        for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
-            if libc::sigaction(signal, &action, std::ptr::null_mut()) != 0 {
-                return Err(std::io::Error::last_os_error().to_string());
-            }
-        }
-    }
-    Ok(())
-}
-
-fn stop_requested() -> bool {
-    STOP.load(Ordering::Relaxed)
-}
-
 /// FNV-1a, 64 bit: stable across Rust toolchains, unlike DefaultHasher.
 fn fnv1a64(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
@@ -244,8 +313,14 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
 fn lock_name(kind: &str, config: &Path) -> String {
     format!(
         "herdctrl-{kind}-{:016x}.lock",
-        fnv1a64(config.as_os_str().as_bytes())
+        fnv1a64(config.as_os_str().as_encoded_bytes())
     )
+}
+
+/// `Local\herdctrl-tray-<16 hex>`: the tray lock name without `.lock`.
+fn stop_event_name(config: &Path) -> String {
+    let lock = lock_name(TRAY_LOCK, config);
+    format!(r"Local\{}", lock.trim_end_matches(".lock"))
 }
 
 /// Takes an exclusive per-session lock, or returns `None` if another process holds it.
@@ -302,31 +377,29 @@ pub fn run() -> Result<(), String> {
         eprintln!("HerdCtrl is already running in the tray");
         return Ok(());
     };
-    if let Err(e) = handle_stop_signals() {
-        eprintln!("HerdCtrl: signal handlers not installed: {e}");
-    }
     let path = Config::path()?;
+    if let Err(e) = install_stop(&stop_event_name(&path)) {
+        eprintln!("HerdCtrl: stop handler not installed: {e}");
+    }
     let (tx, rx) = mpsc::channel();
     let (events, event_rx) = mpsc::channel();
     let (launches, launch_rx) = mpsc::channel();
-    let mut hotkeys = Hotkeys::new(Backend::detect(), events.clone());
+    let mut hotkeys = Hotkeys::new(events.clone());
     let notifier = Notifier::default();
     let mut updates = Updates::new(&notifier);
     updates.notify(&notifier);
     // The loop keeps its own sender, so hotkeys keep running even if the icon fails.
-    let handle = Tray {
-        views: Vec::new(),
-        autostart: autostart_enabled(),
-        tx: tx.clone(),
-        icon: icon(),
-        update: updates.available(),
-        update_check: updates.check(),
-    }
-    // Without a tray host (screen locked, AppIndicator extension off) wait for one to
-    // appear instead of failing; ksni registers the icon when the watcher comes online.
-    .assume_sni_available(true)
-    .spawn()
-    .map_err(|e| notifier.show("Tray icon unavailable", &e.to_string()))
+    let icon = Icon::spawn(
+        MenuState {
+            views: Vec::new(),
+            autostart: autostart_enabled(),
+            update: updates.available(),
+            update_check: updates.check(),
+        },
+        tx.clone(),
+        &notifier,
+    )
+    .map_err(|e| notifier.show("Tray icon unavailable", &e))
     .ok();
     let mut config = Config::default();
     let mut stamp = None;
@@ -342,8 +415,8 @@ pub fn run() -> Result<(), String> {
             let enabled = autostart_enabled();
             if enabled != autostart {
                 autostart = enabled;
-                if let Some(handle) = &handle {
-                    handle.update(|tray| tray.autostart = enabled);
+                if let Some(icon) = &icon {
+                    icon.update(|state| state.autostart = enabled);
                 }
             }
             if let Some(state) = &updates.state {
@@ -365,18 +438,18 @@ pub fn run() -> Result<(), String> {
                     Ok(loaded) => {
                         config = loaded;
                         hotkeys.configure(&config, &notifier);
-                        let views = menu_views(&config);
-                        if let Some(handle) = &handle {
-                            handle.update(|tray| tray.views = views);
+                        let views = view_labels(&config);
+                        if let Some(icon) = &icon {
+                            icon.update(|state| state.views = views);
                         }
                     }
                     Err(e) => notifier.show("Layouts could not be loaded", &e),
                 }
             }
         }
-        match rx.recv_timeout(Duration::from_millis(100)) {
-            Ok(Message::Launch(index)) => launch(&config, index, &launches),
-            Ok(Message::Edit) => match lock(EDITOR_LOCK) {
+        match idle(&rx) {
+            Some(Message::Launch(index)) => launch(&config, index, &launches),
+            Some(Message::Edit) => match lock(EDITOR_LOCK) {
                 Ok(Some(_)) => {
                     if let Err(e) = spawn_self(&[]) {
                         notifier.show("Editor could not start", &e);
@@ -385,27 +458,27 @@ pub fn run() -> Result<(), String> {
                 Ok(None) => notifier.show("HerdCtrl", "The layout editor is already open"),
                 Err(e) => notifier.show("Editor could not start", &e),
             },
-            Ok(Message::Autostart(enabled)) => {
+            Some(Message::Autostart(enabled)) => {
                 if let Err(e) = set_autostart(enabled) {
                     notifier.show("Start at login could not be changed", &e);
                 }
                 autostart = autostart_enabled();
-                if let Some(handle) = &handle {
-                    handle.update(|tray| tray.autostart = autostart);
+                if let Some(icon) = &icon {
+                    icon.update(|state| state.autostart = autostart);
                 }
             }
-            Ok(Message::Checked(result)) => {
+            Some(Message::Checked(result)) => {
                 if updates.finish_check(result) {
                     updates.save(&notifier);
                     updates.notify(&notifier);
                 }
-                refresh_update(&handle, &updates);
+                refresh_update(&icon, &updates);
             }
-            Ok(Message::UpdateCheck(enabled)) => {
+            Some(Message::UpdateCheck(enabled)) => {
                 updates.set_enabled(enabled, &notifier);
-                refresh_update(&handle, &updates);
+                refresh_update(&icon, &updates);
             }
-            Ok(Message::Update) => {
+            Some(Message::Update) => {
                 let tx = tx.clone();
                 // Application discovery and terminal detection block.
                 thread::spawn(move || {
@@ -414,10 +487,9 @@ pub fn run() -> Result<(), String> {
                     }
                 });
             }
-            Ok(Message::UpdaterFailed(e)) => notifier.show("Updater could not start", &e),
-            Ok(Message::Quit) => break,
-            Err(RecvTimeoutError::Disconnected) => unreachable!("the run loop holds a sender"),
-            Err(RecvTimeoutError::Timeout) => {}
+            Some(Message::UpdaterFailed(e)) => notifier.show("Updater could not start", &e),
+            Some(Message::Quit) => break,
+            None => {}
         }
         if stop_requested() {
             break;
@@ -427,20 +499,20 @@ pub fn run() -> Result<(), String> {
         }
         report(&event_rx, &launch_rx, &notifier);
     }
-    // Dropping the GNOME worker releases its grabs before the tray disappears.
+    // Dropping the hotkeys releases every grab before the tray disappears.
     drop(hotkeys);
-    if let Some(handle) = handle {
-        handle.shutdown().wait();
+    if let Some(icon) = icon {
+        icon.shutdown();
     }
     Ok(())
 }
 
-fn refresh_update(handle: &Option<ksni::blocking::Handle<Tray>>, updates: &Updates) {
+fn refresh_update(icon: &Option<Icon>, updates: &Updates) {
     let (update, check) = (updates.available(), updates.check());
-    if let Some(handle) = handle {
-        handle.update(|tray| {
-            tray.update = update;
-            tray.update_check = check;
+    if let Some(icon) = icon {
+        icon.update(|state| {
+            state.update = update;
+            state.update_check = check;
         });
     }
 }
@@ -469,256 +541,93 @@ fn modified(path: &PathBuf) -> Option<(SystemTime, u64)> {
     Some((metadata.modified().ok()?, metadata.len()))
 }
 
-enum Hotkeys {
-    Gnome(gnome::hotkeys::Hotkeys),
-    X11 {
-        manager: GlobalHotKeyManager,
-        bindings: Vec<(HotKey, usize)>,
-    },
-    Unavailable,
+/// global-hotkey bindings, shared by X11 and Windows. The manager must live on the thread
+/// that serves its events (the tray thread) and is dropped there.
+struct GlobalHotkeys {
+    manager: GlobalHotKeyManager,
+    bindings: Vec<(HotKey, usize)>,
 }
 
-impl Hotkeys {
-    fn new(backend: Backend, events: Sender<String>) -> Self {
-        match backend {
-            Backend::Gnome => Self::Gnome(gnome::hotkeys::Hotkeys::new(events)),
-            Backend::X11 => match GlobalHotKeyManager::new() {
-                Ok(manager) => Self::X11 {
-                    manager,
-                    bindings: Vec::new(),
-                },
-                Err(e) => {
-                    let _ = events.send(format!("Global hotkeys unavailable: {e}"));
-                    Self::Unavailable
-                }
-            },
-            Backend::UnsupportedWayland => {
-                let _ = events.send(
-                    "Global hotkeys need GNOME 50 with the HerdCtrl extension, or an X11 session"
-                        .into(),
-                );
-                Self::Unavailable
+impl GlobalHotkeys {
+    /// Err → sends "Global hotkeys unavailable: {e}" on `events`, returns None.
+    fn new(events: &Sender<String>) -> Option<Self> {
+        match GlobalHotKeyManager::new() {
+            Ok(manager) => Some(Self {
+                manager,
+                bindings: Vec::new(),
+            }),
+            Err(e) => {
+                let _ = events.send(format!("Global hotkeys unavailable: {e}"));
+                None
             }
         }
     }
 
     fn configure(&mut self, config: &Config, notifier: &Notifier) {
-        match self {
-            Self::Gnome(hotkeys) => hotkeys.configure(&config.views),
-            Self::X11 { manager, bindings } => {
-                for (key, _) in bindings.drain(..) {
-                    let _ = manager.unregister(key);
-                }
-                for (index, view) in config.views.iter().enumerate() {
-                    if view.hotkey.trim().is_empty() {
-                        continue;
-                    }
-                    match view.hotkey.parse::<HotKey>() {
-                        Ok(key) if key.mods.is_empty() => notifier.show(
-                            "HerdCtrl",
-                            &format!(
-                                "{} hotkey needs at least one modifier (Super, Ctrl, Alt or Shift)",
-                                view.name
-                            ),
-                        ),
-                        Ok(key) => match manager.register(key) {
-                            Ok(()) => bindings.push((key, index)),
-                            Err(e) => notifier.show(
-                                "HerdCtrl",
-                                &format!("{} hotkey unavailable: {e}", view.name),
-                            ),
-                        },
-                        Err(e) => {
-                            notifier.show("HerdCtrl", &format!("{} hotkey invalid: {e}", view.name))
-                        }
-                    }
-                }
+        for (key, _) in self.bindings.drain(..) {
+            let _ = self.manager.unregister(key);
+        }
+        for (index, view) in config.views.iter().enumerate() {
+            if view.hotkey.trim().is_empty() {
+                continue;
             }
-            Self::Unavailable => {}
+            match view.hotkey.parse::<HotKey>() {
+                Ok(key) if key.mods.is_empty() => notifier.show(
+                    "HerdCtrl",
+                    &format!(
+                        "{} hotkey needs at least one modifier ({SUPER_LABEL}, Ctrl, Alt or Shift)",
+                        view.name
+                    ),
+                ),
+                Ok(key) => match self.manager.register(key) {
+                    Ok(()) => self.bindings.push((key, index)),
+                    Err(e) => notifier.show(
+                        "HerdCtrl",
+                        &format!("{} hotkey unavailable: {e}", view.name),
+                    ),
+                },
+                Err(e) => notifier.show("HerdCtrl", &format!("{} hotkey invalid: {e}", view.name)),
+            }
         }
     }
 
     fn triggered(&self) -> Vec<usize> {
         let mut result = Vec::new();
-        match self {
-            Self::Gnome(hotkeys) => {
-                while let Some(index) = hotkeys.take_trigger() {
-                    result.push(index);
-                }
+        while let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
+            if event.state == HotKeyState::Pressed {
+                result.extend(
+                    self.bindings
+                        .iter()
+                        .filter(|(key, _)| key.id() == event.id)
+                        .map(|(_, index)| *index),
+                );
             }
-            Self::X11 { bindings, .. } => {
-                while let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
-                    if event.state == HotKeyState::Pressed {
-                        result.extend(
-                            bindings
-                                .iter()
-                                .filter(|(key, _)| key.id() == event.id)
-                                .map(|(_, index)| *index),
-                        );
-                    }
-                }
-            }
-            Self::Unavailable => {}
         }
         result
     }
 }
 
-/// Desktop notifications over the session bus; failures only go to stderr.
-#[derive(Default)]
-struct Notifier(std::sync::OnceLock<Option<zbus::blocking::Connection>>);
-
-impl Notifier {
-    fn show(&self, summary: &str, body: &str) {
-        eprintln!("{summary}: {body}");
-        let Some(connection) = self
-            .0
-            .get_or_init(|| zbus::blocking::Connection::session().ok())
-        else {
-            return;
-        };
-        let hints: HashMap<&str, zbus::zvariant::Value> = HashMap::new();
-        let _ = connection.call_method(
-            Some("org.freedesktop.Notifications"),
-            "/org/freedesktop/Notifications",
-            Some("org.freedesktop.Notifications"),
-            "Notify",
-            &(
-                "HerdCtrl",
-                0u32,
-                "",
-                summary,
-                body,
-                Vec::<&str>::new(),
-                hints,
-                6000i32,
-            ),
-        );
-    }
-}
-
-struct Tray {
-    /// Menu labels, indexed like `Config::views`.
-    views: Vec<String>,
-    autostart: bool,
-    tx: Sender<Message>,
-    icon: Vec<Icon>,
-    update: Option<update::Version>,
-    update_check: UpdateCheck,
-}
-
-impl Tray {
-    fn send(&self, message: Message) {
-        let _ = self.tx.send(message);
-    }
-}
-
-impl ksni::Tray for Tray {
-    fn id(&self) -> String {
-        "herdctrl".into()
-    }
-
-    fn title(&self) -> String {
-        "HerdCtrl".into()
-    }
-
-    fn icon_pixmap(&self) -> Vec<Icon> {
-        self.icon.clone()
-    }
-
-    fn activate(&mut self, _x: i32, _y: i32) {
-        self.send(Message::Edit);
-    }
-
-    fn menu(&self) -> Vec<MenuItem<Self>> {
-        let mut items: Vec<MenuItem<Self>> = self
-            .views
-            .iter()
-            .enumerate()
-            .map(|(index, label)| {
-                StandardItem {
-                    label: label.clone(),
-                    activate: Box::new(move |tray: &mut Self| tray.send(Message::Launch(index))),
-                    ..Default::default()
-                }
-                .into()
-            })
-            .collect();
-        if items.is_empty() {
-            items.push(
-                StandardItem {
-                    label: "No views yet".into(),
-                    enabled: false,
-                    ..Default::default()
-                }
-                .into(),
-            );
+impl Drop for GlobalHotkeys {
+    fn drop(&mut self) {
+        for (key, _) in self.bindings.drain(..) {
+            let _ = self.manager.unregister(key);
         }
-        items.push(MenuItem::Separator);
-        if let Some(version) = self.update {
-            items.push(
-                StandardItem {
-                    label: update_label(version),
-                    activate: Box::new(|tray: &mut Self| tray.send(Message::Update)),
-                    ..Default::default()
-                }
-                .into(),
-            );
-        }
-        items.extend([
-            StandardItem {
-                label: "Edit layouts…".into(),
-                activate: Box::new(|tray: &mut Self| tray.send(Message::Edit)),
-                ..Default::default()
-            }
-            .into(),
-            CheckmarkItem {
-                label: "Start at login".into(),
-                checked: self.autostart,
-                activate: Box::new(|tray: &mut Self| {
-                    tray.send(Message::Autostart(!tray.autostart))
-                }),
-                ..Default::default()
-            }
-            .into(),
-            CheckmarkItem {
-                label: "Check for updates daily".into(),
-                checked: self.update_check == UpdateCheck::On,
-                enabled: self.update_check != UpdateCheck::Unavailable,
-                activate: Box::new(|tray: &mut Self| {
-                    tray.send(Message::UpdateCheck(tray.update_check != UpdateCheck::On))
-                }),
-                ..Default::default()
-            }
-            .into(),
-            MenuItem::Separator,
-            StandardItem {
-                label: "Quit HerdCtrl".into(),
-                activate: Box::new(|tray: &mut Self| tray.send(Message::Quit)),
-                ..Default::default()
-            }
-            .into(),
-        ]);
-        items
     }
 }
 
-fn menu_views(config: &Config) -> Vec<String> {
+/// "name   hotkey" per view, no platform escaping.
+fn view_labels(config: &Config) -> Vec<String> {
     config
         .views
         .iter()
-        .map(|view| {
-            // Underscores are mnemonic markers in D-Bus menus.
-            let name = view.name.replace('_', "__");
-            match shortcut_label(&view.hotkey) {
-                Some(hotkey) => format!("{name}   {hotkey}"),
-                None => name,
-            }
+        .map(|view| match shortcut_label(&view.hotkey) {
+            Some(hotkey) => format!("{}   {hotkey}", view.name),
+            None => view.name.clone(),
         })
         .collect()
 }
 
-/// `Super+Shift+KeyD` → `Super+Shift+D`.
+/// `Super+Shift+KeyD` → `<SUPER_LABEL>+Shift+D`.
 fn shortcut_label(hotkey: &str) -> Option<String> {
     let hotkey = hotkey.trim();
     if hotkey.is_empty() {
@@ -727,76 +636,16 @@ fn shortcut_label(hotkey: &str) -> Option<String> {
     Some(
         hotkey
             .split('+')
-            .map(|part| {
-                part.strip_prefix("Key")
+            .map(|part| match part {
+                "Super" => SUPER_LABEL,
+                _ => part
+                    .strip_prefix("Key")
                     .or_else(|| part.strip_prefix("Digit"))
                     .filter(|rest| rest.len() == 1)
-                    .unwrap_or(part)
+                    .unwrap_or(part),
             })
             .collect::<Vec<_>>()
             .join("+"),
-    )
-}
-
-fn icon() -> Vec<Icon> {
-    let Ok(image) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")) else {
-        return Vec::new();
-    };
-    // StatusNotifierItem pixmaps are ARGB32 in network byte order.
-    let data = image
-        .rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .flat_map(|[r, g, b, a]| [*a, *r, *g, *b])
-        .collect();
-    vec![Icon {
-        width: image.width as i32,
-        height: image.height as i32,
-        data,
-    }]
-}
-
-pub fn autostart_enabled() -> bool {
-    autostart_path().is_ok_and(|path| path.exists())
-}
-
-fn autostart_path() -> Result<PathBuf, String> {
-    let config = Config::path()?;
-    let base = config
-        .parent()
-        .and_then(|p| p.parent())
-        .ok_or("Invalid configuration path")?;
-    Ok(base.join("autostart/herdctrl.desktop"))
-}
-
-pub fn set_autostart(enabled: bool) -> Result<(), String> {
-    let path = autostart_path()?;
-    if !enabled {
-        return match fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-            _ => Ok(()),
-        };
-    }
-    let executable = executable()?;
-    let executable = executable.to_str().ok_or("Executable path is not UTF-8")?;
-    fs::create_dir_all(path.parent().ok_or("Invalid autostart path")?)
-        .map_err(|e| e.to_string())?;
-    fs::write(&path, autostart_entry(executable)).map_err(|e| e.to_string())
-}
-
-fn autostart_entry(executable: &str) -> String {
-    // Desktop Entry Exec quoting: escape ", `, $ and \ inside double quotes.
-    let mut quoted = String::from('"');
-    for ch in executable.chars() {
-        if matches!(ch, '"' | '`' | '$' | '\\') {
-            quoted.push('\\');
-        }
-        quoted.push(ch);
-    }
-    quoted.push('"');
-    format!(
-        "[Desktop Entry]\nType=Application\nName=HerdCtrl\nComment=Global hotkeys for HerdCtrl views\nExec={quoted} --tray\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n"
     )
 }
 
@@ -808,7 +657,7 @@ mod tests {
     fn labels_hotkeys_readably() {
         assert_eq!(
             shortcut_label("Super+Shift+KeyD").as_deref(),
-            Some("Super+Shift+D")
+            Some(format!("{SUPER_LABEL}+Shift+D").as_str())
         );
         assert_eq!(
             shortcut_label("Control+Digit1").as_deref(),
@@ -819,39 +668,31 @@ mod tests {
     }
 
     #[test]
-    fn escapes_menu_mnemonics() {
+    fn view_labels_are_not_escaped() {
         let mut config = Config::default();
         config.views.push(crate::core::config::View {
-            name: "dev_setup".into(),
+            name: "dev_setup & co".into(),
             hotkey: "Super+KeyD".into(),
             zones: Vec::new(),
         });
-        assert_eq!(menu_views(&config), ["dev__setup   Super+D"]);
-    }
-
-    #[test]
-    fn quotes_autostart_exec() {
-        let entry = autostart_entry("/home/a b/$x/herd\"ctrl");
-        assert!(entry.contains("Exec=\"/home/a b/\\$x/herd\\\"ctrl\" --tray\n"));
+        config.views.push(crate::core::config::View {
+            name: "plain".into(),
+            hotkey: String::new(),
+            zones: Vec::new(),
+        });
+        assert_eq!(
+            view_labels(&config),
+            [format!("dev_setup & co   {SUPER_LABEL}+D"), "plain".into()]
+        );
     }
 
     fn menu_labels(update: Option<update::Version>, check: UpdateCheck) -> Vec<(String, bool)> {
-        use ksni::Tray as _;
-        let (tx, _rx) = mpsc::channel();
-        let tray = Tray {
-            views: Vec::new(),
-            autostart: false,
-            tx,
-            icon: Vec::new(),
-            update,
-            update_check: check,
-        };
-        tray.menu()
+        menu_entries(&[], update, check, false)
             .into_iter()
-            .filter_map(|item| match item {
-                MenuItem::Standard(i) => Some((i.label, i.enabled)),
-                MenuItem::Checkmark(i) => Some((i.label, i.enabled)),
-                _ => None,
+            .filter_map(|entry| match entry {
+                MenuEntry::Item { label, enabled, .. }
+                | MenuEntry::Check { label, enabled, .. } => Some((label, enabled)),
+                MenuEntry::Separator => None,
             })
             .collect()
     }
@@ -871,6 +712,7 @@ mod tests {
                 "Quit HerdCtrl"
             ]
         );
+        assert!(!labels[0].1);
         assert!(labels[4].1);
     }
 
@@ -879,6 +721,65 @@ mod tests {
         let labels = menu_labels(None, UpdateCheck::Unavailable);
         assert_eq!(labels.len(), 5);
         assert_eq!(labels[3], ("Check for updates daily".to_string(), false));
+    }
+
+    #[test]
+    fn menu_rows_carry_their_messages() {
+        let views = vec!["a".to_string(), "b".to_string()];
+        let entries = menu_entries(&views, None, UpdateCheck::Off, true);
+        assert_eq!(
+            entries,
+            [
+                MenuEntry::Item {
+                    label: "a".into(),
+                    enabled: true,
+                    message: Some(Message::Launch(0))
+                },
+                MenuEntry::Item {
+                    label: "b".into(),
+                    enabled: true,
+                    message: Some(Message::Launch(1))
+                },
+                MenuEntry::Separator,
+                MenuEntry::Item {
+                    label: "Edit layouts…".into(),
+                    enabled: true,
+                    message: Some(Message::Edit)
+                },
+                MenuEntry::Check {
+                    label: "Start at login".into(),
+                    checked: true,
+                    enabled: true,
+                    message: Message::Autostart(false)
+                },
+                MenuEntry::Check {
+                    label: "Check for updates daily".into(),
+                    checked: false,
+                    enabled: true,
+                    message: Message::UpdateCheck(true)
+                },
+                MenuEntry::Separator,
+                MenuEntry::Item {
+                    label: "Quit HerdCtrl".into(),
+                    enabled: true,
+                    message: Some(Message::Quit)
+                },
+            ]
+        );
+        let on = menu_entries(&[], Some(update::Version(1, 0, 0)), UpdateCheck::On, false);
+        assert!(on.contains(&MenuEntry::Item {
+            label: "Update to 1.0.0…".into(),
+            enabled: true,
+            message: Some(Message::Update)
+        }));
+        assert!(on.iter().any(|entry| matches!(
+            entry,
+            MenuEntry::Check {
+                checked: true,
+                message: Message::UpdateCheck(false),
+                ..
+            }
+        )));
     }
 
     #[test]
@@ -956,18 +857,20 @@ mod tests {
             lock_name("tray", Path::new("/home/u/.config/herdctrl/layouts.json")),
             "herdctrl-tray-b7fc927f20e81cf5.lock"
         );
+        assert_eq!(
+            lock_name(
+                "tray",
+                Path::new(r"C:\Users\u\AppData\Local\herdctrl\layouts.json")
+            ),
+            "herdctrl-tray-ccdc360177fa2db2.lock"
+        );
     }
 
     #[test]
-    fn stop_signal_sets_flag() {
-        handle_stop_signals().unwrap();
-        // SAFETY: raising a signal whose handler was just installed.
-        assert_eq!(unsafe { libc::raise(libc::SIGHUP) }, 0);
-        assert!(stop_requested());
-        STOP.store(false, Ordering::Relaxed);
-        for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
-            // SAFETY: restoring the default disposition.
-            unsafe { libc::signal(signal, libc::SIG_DFL) };
-        }
+    fn stop_event_is_the_tray_lock_name_without_the_extension() {
+        assert_eq!(
+            stop_event_name(Path::new(r"C:\Users\u\AppData\Local\herdctrl\layouts.json")),
+            r"Local\herdctrl-tray-ccdc360177fa2db2"
+        );
     }
 }

@@ -8,6 +8,7 @@ HerdCtrl arranges application windows into named **views**. A view is a set of *
 
 - [Installation](#installation)
 - [Update and uninstall](#update-and-uninstall)
+- [HerdCtrl on Windows](#herdctrl-on-windows)
 - [First start](#first-start)
 - [The editor](#the-editor)
 - [Views](#views)
@@ -31,6 +32,7 @@ HerdCtrl arranges application windows into named **views**. A view is a set of *
 |---|---|---|---|
 | Ubuntu **X11**, EWMH window manager | `wmctrl` | `xrandr --verbose` | X11 key grabs (physical key codes) |
 | **GNOME 50 on Wayland** | HerdCtrl Shell extension (Mutter API) | Extension: connectors, logical rectangles, scale, work area | Compositor grabs through the extension (current keyboard layout) |
+| **Windows 10/11** (x86_64) | Win32 API, matched by process ID (checked before every move) | `EnumDisplayMonitors`: device `DISPLAYn`, work area, scale | Hotkeys the tray registers with Windows |
 
 Other Wayland compositors are detected and reported as **Wayland · unsupported**. HerdCtrl never routes Wayland window control through `wmctrl`.
 
@@ -105,7 +107,7 @@ cosign verify-blob --bundle SHA256SUMS.sigstore.json \
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-Alternatively, `gh attestation verify herdctrl-v0.1.0-linux-x86_64.tar.gz --repo pelmenipower/HerdCtrl` checks GitHub's build attestation. Linux does not warn about unsigned programs on start, so these checks are the way to make sure a download is genuine. Windows builds and their code signing are not available yet.
+Alternatively, `gh attestation verify herdctrl-v0.1.0-linux-x86_64.tar.gz --repo pelmenipower/HerdCtrl` checks GitHub's build attestation. Linux does not warn about unsigned programs on start, so these checks are the way to make sure a download is genuine. Windows builds are described in [HerdCtrl on Windows](#herdctrl-on-windows); they are not code-signed.
 
 ### GNOME 50 extension
 
@@ -173,6 +175,61 @@ The tray asks GitHub at most once a day whether a newer release exists: one HTTP
 
 - Turn it off with the tray item **Check for updates daily**, or set `HERDCTRL_NO_UPDATE_CHECK` in the tray's environment (any non-empty value except `0`). With the variable set, the checkmark is greyed out and no request is made. Setting it to `0` or empty does not turn the check off.
 - The result and the setting are stored in `~/.config/herdctrl/update.json` (see [Files](#files)). If that file is invalid, the checkmark shows as off but stays clickable; turning it on writes a new file.
+
+## HerdCtrl on Windows
+
+HerdCtrl runs on Windows 10 and 11 (x86_64) with the same editor, views, tray and hotkeys. Everything above about zones, views and launching applies; this section lists what differs.
+
+### Install on Windows
+
+One command in PowerShell installs HerdCtrl for the current user:
+
+```powershell
+irm https://github.com/pelmenipower/HerdCtrl/releases/latest/download/install.ps1 | iex
+```
+
+The installer puts the program into `%LOCALAPPDATA%\Programs\HerdCtrl`, adds a Start menu entry and adds the folder to your user `PATH`. It needs no administrator rights. Open a new terminal afterwards so that `herdctrl` is found.
+
+`install.ps1` takes these options (run it as a file to pass them, for example `.\install.ps1 -Check`):
+
+| Option | Effect |
+|---|---|
+| `-Check` | Report the installed and latest version; exit code 10 if an update is available |
+| `-Version X.Y.Z` | Install this release instead of the latest |
+| `-Archive PATH` | Install a local release ZIP. Does **not** check checksums; use only files you trust. |
+| `-Reinstall` | Install even if this version is already installed |
+| `-Uninstall` | Remove the program, the Start menu entry and the `PATH` entry; your layouts stay |
+| `-Purge` | With `-Uninstall`, also remove the configuration |
+
+Downloads are verified against `SHA256SUMS` before anything is installed, and against the Sigstore signature as well if `cosign` is installed. The installer also puts `herdctrl-update` (a small shim for `herdctrl-update.ps1`) into the installation folder, so it is on your `PATH`.
+
+**Update:** run the one-liner again, run `herdctrl-update`, or run `herdctrl-update.ps1` from the installation folder. The tray menu offers **Update to X…** when a newer release exists. An update installs the next release with the installer script that is already on your machine and replaces that script as part of the update, so changes to the installer take effect one update later.
+
+**SmartScreen:** the executable is not code-signed, so Windows SmartScreen may warn when you start it for the first time. Check the download against `SHA256SUMS` from the release, then choose *More info › Run anyway*.
+
+### Windows specifics
+
+- **Files:** the layouts are stored in `%LOCALAPPDATA%\herdctrl\layouts.json`, next to `ui.json` and `update.json`. `XDG_CONFIG_HOME` takes precedence if it is set. The single-instance locks of editor and tray are `herdctrl-{tray,editor}-<hash>.lock` in `%TEMP%`.
+- **Autostart:** **Start at login** writes a value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Windows can switch it on and off under *Settings › Apps › Startup*.
+- **Tray:** the icon appears in the taskbar's notification area, and **Quit HerdCtrl** stops the tray.
+- **Hotkeys:** the key is called **Win**. Windows reserves many Win combinations, so `Ctrl+Alt+…` is recommended. If a combination is already taken, the tray reports it.
+- **Terminals:** the default is a classic console window (`conhost.exe`), because Windows Terminal windows all live in one shared Windows Terminal process and cannot be matched and placed safely. If Alacritty, WezTerm, mintty or ConEmu is installed, HerdCtrl prefers that emulator. If you choose Windows Terminal explicitly, its windows open but HerdCtrl does not move them. The same applies to Command Prompt, Windows PowerShell and PowerShell as terminal or app on Windows 11 (see [Limitations on Windows](#limitations-on-windows)).
+- **Renderer:** the default is wgpu (DX12 or Vulkan, with WARP as the fallback without a GPU driver). `HERDCTRL_RENDERER=glow` uses OpenGL and saves memory.
+
+### Limitations on Windows
+
+- Microsoft Store apps (MSIX, for example Notepad, Calculator and Windows Terminal on Windows 11) do not appear in the application picker. Use **Custom command** instead.
+- HerdCtrl cannot move windows of programs that run as administrator. Do not start HerdCtrl itself as administrator.
+- **Command Prompt, PowerShell and Windows Terminal:** on Windows 11, Windows Terminal is the default terminal, and a console program that needs a new console window (`cmd.exe`, PowerShell) is handed to the running Windows Terminal process. Choose **Command Prompt**, **Windows PowerShell** or **Windows Terminal** as a zone's terminal or application, and the window opens, but it belongs to that process rather than to HerdCtrl, so HerdCtrl does not place it and reports *No new … window appeared* after 5 s. Use HerdCtrl's default terminal or another emulator instead, or set *Settings › Privacy & security › For developers › Terminal* to **Windows Console Host**.
+- Windows on other virtual desktops are not reused.
+- Running terminal windows with a script are not reused.
+
+### Troubleshooting on Windows
+
+- Run `herdctrl --version` in a terminal to see which version is installed.
+- Quit the tray from its menu (**Quit HerdCtrl**) before reinstalling or deleting files.
+- If the tray reports that a hotkey is taken, record another combination, preferably `Ctrl+Alt+…`.
+- A zone with a terminal says *No new … window appeared*: Windows Terminal or the console program took the window, see [Limitations on Windows](#limitations-on-windows).
 
 ## First start
 
@@ -253,6 +310,8 @@ Apps are started directly, without a shell. New Ptyxis and GNOME Text Editor win
 ### Programs in a terminal
 
 Choose a terminal app (for example **Ptyxis**) and enter the **Program in terminal**, for example `herdr` or `htop`. HerdCtrl opens the terminal and runs the program inside it via `sh -c`. A later launch finds the terminal that still runs this program and only moves it.
+
+On Windows the same applies with a different shell and a restriction on Command Prompt, PowerShell and Windows Terminal; see [HerdCtrl on Windows](#herdctrl-on-windows).
 
 ### Custom commands
 
@@ -366,6 +425,9 @@ The round icon in the header switches between **System**, **Dark** and **Light**
 | `~/.config/herdctrl/update.json` | Update check state: last check, latest version, announced version, check on/off |
 | `~/.local/share/herdctrl/installed-version` | Stamp with the version the installer put in place |
 | `$XDG_RUNTIME_DIR/herdctrl-{tray,editor}-<hash>.lock` | Single-instance locks for editor and tray, one pair per layouts file; `<hash>` is an FNV hash of the layouts path |
+| `%LOCALAPPDATA%\herdctrl\layouts.json` | Windows: where the layouts live; `ui.json` and `update.json` are in the same folder. `XDG_CONFIG_HOME` takes precedence if it is set. |
+| `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` | Windows: a value that exists while **Start at login** is on |
+| `%TEMP%\herdctrl-{tray,editor}-<hash>.lock` | Windows: the single-instance locks |
 
 ### layouts.json
 
@@ -417,6 +479,7 @@ Unknown fields are rejected. Saving writes a private temporary file and renames 
 - Mixing an application zone and a custom command for the **same program** in one view is not supported, because their windows cannot be told apart reliably.
 - Window managers and apps can enforce minimum sizes or add decorations, so pixel-exact outer placement depends on the desktop.
 - Very short-lived launcher processes may exit before HerdCtrl sees their children.
+- On Windows 11, windows of Command Prompt, PowerShell and Windows Terminal open in the Windows Terminal process and are not placed; see [Limitations on Windows](#limitations-on-windows).
 - Not yet verified: native Wayland absolute window origins, fractional scaling and monitor hot-plugging on GNOME.
 
 ## Troubleshooting

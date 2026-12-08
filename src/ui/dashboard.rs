@@ -374,8 +374,9 @@ impl Dashboard {
             }
             if !view.hotkey.trim().is_empty() && !hotkey_input::has_modifier(&view.hotkey) {
                 self.log.push(format!(
-                    "Hotkey for {} needs at least one modifier (Super, Ctrl, Alt or Shift)",
-                    view.name
+                    "Hotkey for {} needs at least one modifier ({}, Ctrl, Alt or Shift)",
+                    view.name,
+                    crate::os::SUPER_LABEL
                 ));
                 self.show_log = true;
                 return;
@@ -551,9 +552,9 @@ impl Dashboard {
                         },
                     );
                 }
-                match (self.backend, &self.display_error) {
-                    (Backend::Gnome, None) => {
-                        theme::pill(ui, "Extension connected", Tone::Ok);
+                match (self.backend.bridge_pill(), &self.display_error) {
+                    (Some(pill), None) => {
+                        theme::pill(ui, pill, Tone::Ok);
                     }
                     (_, Some(error)) => {
                         theme::pill(ui, "Displays unavailable", Tone::Danger).on_hover_text(error);
@@ -563,10 +564,10 @@ impl Dashboard {
                 theme::pill(
                     ui,
                     self.backend.label(),
-                    if self.backend == Backend::UnsupportedWayland {
-                        Tone::Danger
-                    } else {
+                    if self.backend.supported() {
                         Tone::Ok
+                    } else {
+                        Tone::Danger
                     },
                 );
             });
@@ -984,7 +985,7 @@ impl Dashboard {
 
     fn first_run(&mut self, ui: &mut egui::Ui) {
         let p = theme::palette(ui.ctx());
-        let connected = self.display_error.is_none() && self.backend != Backend::UnsupportedWayland;
+        let connected = self.display_error.is_none() && self.backend.supported();
         let mut create = false;
         let mut autostart = false;
         let mut identify = false;
@@ -1003,25 +1004,13 @@ impl Dashboard {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(theme::strong("Set up HerdCtrl").size(20.0));
                             ui.label(
-                                RichText::new("Arrange windows across your monitors with one hotkey.")
-                                    .color(p.muted),
+                                RichText::new(
+                                    "Arrange windows across your monitors with one hotkey.",
+                                )
+                                .color(p.muted),
                             );
                         });
-                        let backend_text = match self.backend {
-                            Backend::Gnome => (
-                                if connected { "GNOME extension connected" } else { "GNOME extension not reachable" },
-                                if connected {
-                                    "Lets HerdCtrl see monitors and move windows on Wayland."
-                                } else {
-                                    "Run scripts/install-gnome-extension.sh, log out and back in, then Refresh displays."
-                                },
-                            ),
-                            Backend::X11 => ("X11 session", "Windows are moved through wmctrl."),
-                            Backend::UnsupportedWayland => (
-                                "Unsupported Wayland desktop",
-                                "HerdCtrl supports GNOME 50 with its extension, or an X11 session.",
-                            ),
-                        };
+                        let backend_text = self.backend.setup_step(connected);
                         step(ui, 1, connected, backend_text.0, backend_text.1, None);
                         let monitors = format!(
                             "{} monitor{} detected",
@@ -1101,17 +1090,7 @@ fn view_card(ui: &mut egui::Ui, view: &View, selected: bool) -> egui::Response {
     let painter = ui.painter().with_clip_rect(rect.shrink(2.0));
     let mut right = rect.right() - 10.0;
     if !view.hotkey.trim().is_empty() {
-        let label: String = view
-            .hotkey
-            .split('+')
-            .map(|part| {
-                part.strip_prefix("Key")
-                    .or_else(|| part.strip_prefix("Digit"))
-                    .filter(|rest| rest.len() == 1)
-                    .unwrap_or(part)
-            })
-            .collect::<Vec<_>>()
-            .join("+");
+        let label = hotkey_chip_label(&view.hotkey);
         let galley = painter.layout_no_wrap(label, FontId::monospace(11.0), p.muted);
         let chip = egui::Rect::from_min_size(
             egui::pos2(right - galley.size().x - 10.0, rect.top() + 8.0),
@@ -1370,7 +1349,7 @@ impl Dashboard {
                                 .show(ui, &self.monitors, view, &mut self.selected_zone);
                     });
                     ui.label(
-                        RichText::new("Hatched areas: top bar and dock stay free")
+                        RichText::new(self.backend.reserved_area_hint())
                             .size(12.0)
                             .color(p.muted),
                     );
@@ -1405,9 +1384,35 @@ fn update_pill_text(version: update::Version) -> String {
     format!("Update available · {version}")
 }
 
+/// Hotkey as shown on a view card: `Super+Alt+KeyW` as `Super+Alt+W` (`Win+Alt+W` on Windows).
+fn hotkey_chip_label(hotkey: &str) -> String {
+    hotkey
+        .split('+')
+        .map(|part| match part {
+            "Super" => crate::os::SUPER_LABEL,
+            _ => part
+                .strip_prefix("Key")
+                .or_else(|| part.strip_prefix("Digit"))
+                .filter(|rest| rest.len() == 1)
+                .unwrap_or(part),
+        })
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{selection_after_removal, update_pill_text};
+    use super::{hotkey_chip_label, selection_after_removal, update_pill_text};
+
+    #[test]
+    fn view_card_hotkey_names_the_super_key_for_the_platform() {
+        assert_eq!(
+            hotkey_chip_label("Super+Alt+KeyW"),
+            format!("{}+Alt+W", crate::os::SUPER_LABEL)
+        );
+        assert_eq!(hotkey_chip_label("Ctrl+Digit1"), "Ctrl+1");
+        assert_eq!(hotkey_chip_label("Ctrl+ArrowUp"), "Ctrl+ArrowUp");
+    }
 
     #[test]
     fn update_pill_names_the_version() {

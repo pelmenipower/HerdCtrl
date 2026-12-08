@@ -1,4 +1,5 @@
 use super::theme;
+use crate::os::{super_held, SUPER_LABEL};
 use eframe::egui::{self, Color32, Key};
 use global_hotkey::hotkey::{HotKey, Modifiers};
 
@@ -31,6 +32,20 @@ enum Press {
     Capture(&'static str),
     Unsupported,
 }
+
+/// Shown while recording when a key was pressed without a modifier.
+#[cfg(target_os = "linux")]
+const MODIFIER_HINT: &str = "Hold Super, Ctrl, Alt or Shift while pressing the key";
+#[cfg(windows)]
+const MODIFIER_HINT: &str = "Hold Win, Ctrl, Alt or Shift while pressing the key";
+
+/// Tooltip of the record button.
+#[cfg(target_os = "linux")]
+const RECORD_TOOLTIP: &str =
+    "Click, then press the whole combination, e.g. Super+Alt+D. Escape cancels.";
+#[cfg(windows)]
+const RECORD_TOOLTIP: &str =
+    "Click, then press the whole combination, e.g. Ctrl+Alt+D. Escape cancels.";
 
 /// Modifiers in the order they are written to the stored hotkey string.
 const MODIFIERS: [(Modifiers, &str); 4] = [
@@ -73,8 +88,7 @@ pub fn show(ui: &mut egui::Ui, recorder: &mut Recorder, hotkey: &mut String) -> 
                 Press::Capture(code) => {
                     let modifiers = modifiers(held, super_held());
                     if modifiers.is_empty() {
-                        recorder.hint =
-                            Some("Hold Super, Ctrl, Alt or Shift while pressing the key");
+                        recorder.hint = Some(MODIFIER_HINT);
                         continue;
                     }
                     next = Some(compose(modifiers, Some(code)));
@@ -96,7 +110,8 @@ pub fn show(ui: &mut egui::Ui, recorder: &mut Recorder, hotkey: &mut String) -> 
             } else {
                 Color32::TRANSPARENT
             })
-            .stroke(egui::Stroke::new(1.0_f32,
+            .stroke(egui::Stroke::new(
+                1.0_f32,
                 if recorder.recording {
                     p.accent
                 } else {
@@ -130,9 +145,7 @@ pub fn show(ui: &mut egui::Ui, recorder: &mut Recorder, hotkey: &mut String) -> 
                             "Change"
                         },
                     )
-                    .on_hover_text(
-                        "Click, then press the whole combination, e.g. Super+Alt+D. Escape cancels.",
-                    );
+                    .on_hover_text(RECORD_TOOLTIP);
                     if record.clicked() {
                         recorder.recording = true;
                     }
@@ -171,7 +184,7 @@ pub fn show(ui: &mut egui::Ui, recorder: &mut Recorder, hotkey: &mut String) -> 
     }
 }
 
-/// Global-hotkey modifiers from egui's state plus Super, which egui does not report on Linux.
+/// Global-hotkey modifiers from egui's state plus Super, which egui does not report.
 fn modifiers(held: egui::Modifiers, super_key: bool) -> Modifiers {
     let mut result = Modifiers::empty();
     result.set(Modifiers::SUPER, super_key);
@@ -181,39 +194,7 @@ fn modifiers(held: egui::Modifiers, super_key: bool) -> Modifiers {
     result
 }
 
-/// Asks the X server (the editor runs on X11 or XWayland) whether Super is held.
-fn super_held() -> bool {
-    use x11_dl::xlib;
-    let Ok(xlib) = xlib::Xlib::open() else {
-        return false;
-    };
-    // SAFETY: a private, short-lived display connection; every out-pointer is a valid local.
-    unsafe {
-        let display = (xlib.XOpenDisplay)(std::ptr::null());
-        if display.is_null() {
-            return false;
-        }
-        let root = (xlib.XDefaultRootWindow)(display);
-        let (mut root_return, mut child) = (0, 0);
-        let (mut root_x, mut root_y, mut x, mut y) = (0, 0, 0, 0);
-        let mut mask = 0;
-        (xlib.XQueryPointer)(
-            display,
-            root,
-            &mut root_return,
-            &mut child,
-            &mut root_x,
-            &mut root_y,
-            &mut x,
-            &mut y,
-            &mut mask,
-        );
-        (xlib.XCloseDisplay)(display);
-        mask & xlib::Mod4Mask != 0
-    }
-}
-
-/// Readable form of a stored hotkey, e.g. `Super+Alt+KeyD` as `Super+Alt+D`.
+/// Readable form of a stored hotkey, e.g. `Super+Alt+KeyD` as `Super+Alt+D` (`Win+Alt+D` on Windows).
 fn label(hotkey: &str) -> String {
     hotkey
         .split('+')
@@ -243,8 +224,11 @@ fn compose(modifiers: Modifiers, code: Option<&str>) -> String {
     parts.join("+")
 }
 
-/// Text shown on the key button, e.g. `KeyD` as `D`.
+/// Text shown on the key button, e.g. `KeyD` as `D`; the stored `Super` is written for the user.
 fn key_label(code: &str) -> String {
+    if code == "Super" {
+        return SUPER_LABEL.into();
+    }
     code.strip_prefix("Key")
         .or_else(|| code.strip_prefix("Digit"))
         .unwrap_or(code)
@@ -373,7 +357,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(compose(modifiers(ctrl, false), Some("F5")), "Ctrl+F5");
-        assert_eq!(label("Super+Alt+KeyD"), "Super+Alt+D");
+        assert_eq!(label("Super+Alt+KeyD"), format!("{SUPER_LABEL}+Alt+D"));
         assert_eq!(label("Ctrl+Digit1"), "Ctrl+1");
     }
 
@@ -397,11 +381,13 @@ mod tests {
 
     #[test]
     fn every_key_code_is_accepted_by_global_hotkey_and_gnome() {
+        // The GNOME accelerator is only built on Linux.
         let codes: Vec<&str> = Key::ALL.iter().filter_map(|key| key_code(*key)).collect();
         assert!(codes.len() >= 60);
         for code in codes {
             let hotkey = compose(Modifiers::SUPER, Some(code));
             assert!(hotkey.parse::<HotKey>().is_ok(), "{hotkey} is not a HotKey");
+            #[cfg(target_os = "linux")]
             assert!(
                 crate::os::gnome::hotkeys::accelerator(&hotkey).is_ok(),
                 "{hotkey} has no GNOME accelerator"

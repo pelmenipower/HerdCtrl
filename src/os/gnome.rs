@@ -1,5 +1,5 @@
 //! Session D-Bus calls are only made by launch/discovery/shortcut/tray workers.
-use super::linux::Window;
+use super::Window;
 use crate::core::monitor::Monitor;
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};

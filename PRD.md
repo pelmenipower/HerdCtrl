@@ -2,7 +2,7 @@
 
 **Project Name:** HerdCtrl  
 **Version:** 1.0 (Specification)  
-**Target OS:** Ubuntu (Linux / X11), plus GNOME 50 on Wayland via the HerdCtrl Shell extension
+**Target OS:** Ubuntu (Linux / X11), plus GNOME 50 on Wayland via the HerdCtrl Shell extension, plus Windows 10/11 (x86_64) via the Win32 API
 
 **Tech Stack:** Rust (`egui` / `eframe`, `serde_json`, `wmctrl` / X11 API bindings)
 
@@ -78,10 +78,17 @@ Upon triggering a View:
 
 ### 4.7 Installation and updates (user-approved scope extension)
 
-* Linux releases install per user with one command: `install.sh` (a Windows `install.ps1` follows once a Windows build exists). It downloads the signed release, verifies every file against the release's `SHA256SUMS` before installing anything (and the Sigstore bundle when `cosign` is available), places the executable in `~/.local/bin`, adds the desktop entry and icons, installs the GNOME Shell extension on GNOME/Wayland, and installs missing runtime packages through APT, the only step that needs sudo.
+* Linux releases install per user with one command: `install.sh` (Windows uses `install.ps1`, see 4.8). It downloads the signed release, verifies every file against the release's `SHA256SUMS` before installing anything (and the Sigstore bundle when `cosign` is available), places the executable in `~/.local/bin`, adds the desktop entry and icons, installs the GNOME Shell extension on GNOME/Wayland, and installs missing runtime packages through APT, the only step that needs sudo.
 * Running the installer again updates. It stops a running tray, installs, starts the tray with the new version, and points an existing autostart entry at the installed executable. `--check` reports the installed and latest version without installing; `--uninstall` removes the installation and keeps the configuration unless asked otherwise. The installer never executes a previously installed executable to learn its version.
 * The tray checks for a newer release at most once a day with a single HTTPS request to the GitHub releases page (no account, no telemetry beyond the IP address and curl's user agent), notifies once per new version, and offers the update in its menu; the editor shows it in the header. The check can be turned off. The application never downloads or replaces itself: the installer, started in a terminal on request, is the only update path.
 * `herdctrl --version` prints the version and unknown arguments are rejected instead of starting the editor. The tray releases its hotkey grabs and lock on SIGTERM, so an updater can restart it without waiting for the extension's heartbeat expiry.
+
+### 4.8 Windows support (user-approved scope extension)
+
+* Windows 10/11 (x86_64) is a supported desktop with the same editor, launcher, tray, hotkeys, autostart, update check and installer as Linux. Window control uses the Win32 API: windows are listed by process ID, the process ID is verified before every move, invisible DWM frame borders are compensated, maximized windows are restored first, and the process runs per-monitor DPI aware v2 so zones map to physical pixels on mixed-DPI setups.
+* Monitors come from `EnumDisplayMonitors` (device name `DISPLAYn`, work area, effective DPI as scale). Applications come from Start menu shortcuts; Microsoft Store (MSIX) apps are not listed yet. Windows of elevated processes cannot be moved from a non-elevated HerdCtrl.
+* Configuration lives in `%LOCALAPPDATA%\herdctrl\layouts.json`; `XDG_CONFIG_HOME` overrides it on every platform. Start at login is a `HKCU\…\Run` value. The tray stops on a named event instead of SIGTERM, so `install.ps1` can restart it.
+* `install.ps1` installs per user into `%LOCALAPPDATA%\Programs\HerdCtrl`, verifies every download against `SHA256SUMS`, adds a Start menu shortcut and the user PATH, and updates, checks and uninstalls like `install.sh`. Releases ship one `SHA256SUMS` covering the Linux and Windows assets.
 
 ---
 
@@ -92,12 +99,14 @@ herdctrl/
 ├── Cargo.toml
 ├── install.sh        # Per-user installer and updater (installed as herdctrl-update)
 ├── update.sh         # Update entry point for the release page
+├── install.ps1       # Windows per-user installer and updater (installed as herdctrl-update.ps1)
 ├── assets/
 │   └── icon.png
 └── src/
     ├── main.rs           # Application entrypoint & event loop
     ├── cli.rs            # Command-line modes (--tray, --version, --help)
     ├── tray.rs           # Background tray process & global hotkeys
+    ├── tray/             # Platform tray icons, notifications, autostart (linux.rs, windows.rs)
     ├── ui/
     │   ├── mod.rs        # UI module routing
     │   ├── canvas.rs     # Interactive monitor canvas & zone drawing logic
@@ -110,7 +119,9 @@ herdctrl/
     │   └── launcher.rs   # Async process execution & handle polling
     └── os/
         ├── mod.rs        # Platform abstraction layer
-        └── linux.rs      # Ubuntu / X11 window positioning & wmctrl integration
+        ├── linux.rs      # Ubuntu / X11 window positioning & wmctrl integration
+        ├── gnome.rs      # GNOME 50 / Wayland bridge to the Shell extension
+        └── windows/      # Win32 monitors, window placement, processes, registry
 ```
 
 ---
@@ -127,5 +138,4 @@ herdctrl/
 ## 7. Future Scope (v1.x+)
 
 * macOS support via Accessibility API (`AXUIElement`).
-* Windows support via Win32 API (`SetWindowPos`).
 * Additional Wayland compositor integrations (e.g., Hyprland / KDE Plasma IPC); GNOME 50 is covered by section 4.6.
