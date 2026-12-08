@@ -332,8 +332,7 @@ fn launch_new(
     } else {
         return Err("Choose an application for this zone before launching".into());
     };
-    let mut child = process::quiet(&mut command)
-        .spawn()
+    let mut child = process::spawn(&mut command)
         .map_err(|error| format!("Could not start application: {error}"))?;
     let pid = child.id();
     run.roots

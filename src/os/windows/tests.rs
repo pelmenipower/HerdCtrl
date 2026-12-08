@@ -9,10 +9,10 @@ use windows::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
         System::LibraryLoader::GetModuleHandleW,
         UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetMessageW,
-            IsIconic, IsWindow, IsZoomed, PostMessageW, PostQuitMessage, RegisterClassW,
-            ShowWindow, TranslateMessage, MSG, SW_MAXIMIZE, SW_SHOWNOACTIVATE, WM_CLOSE,
-            WM_DESTROY, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+            CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClassNameW, GetForegroundWindow,
+            GetMessageW, IsIconic, IsWindow, IsZoomed, PostMessageW, PostQuitMessage,
+            RegisterClassW, ShowWindow, TranslateMessage, MSG, SW_MAXIMIZE, SW_SHOWNOACTIVATE,
+            WM_CLOSE, WM_DESTROY, WNDCLASSW, WS_OVERLAPPEDWINDOW,
         },
     },
 };
@@ -161,4 +161,40 @@ fn windows_maximized_window_is_restored_first() {
     assert_eq!(unsafe { GetForegroundWindow() }, foreground);
     assert_eq!(frame(test.handle()), (300, 250, 640, 360));
     assert!(unsafe { IsWindow(test.handle()) }.as_bool());
+}
+
+fn class_name(hwnd: HWND) -> String {
+    let mut buffer = [0u16; 256];
+    // SAFETY: the buffer is valid for its length.
+    let length = unsafe { GetClassNameW(hwnd, &mut buffer) };
+    String::from_utf16_lossy(&buffer[..usize::try_from(length).unwrap_or(0)])
+}
+
+#[test]
+#[ignore = "starts a console window; run with --ignored --test-threads=1"]
+fn windows_console_host_window_belongs_to_a_descendant() {
+    let conhost =
+        std::path::PathBuf::from(std::env::var_os("WINDIR").unwrap()).join(r"System32\conhost.exe");
+    let mut command = std::process::Command::new(conhost);
+    crate::os::process::append_shell(&mut command, "ping -n 4 127.0.0.1 > nul");
+    let mut child = crate::os::process::spawn(&mut command).unwrap();
+    let root = child.id();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let mut found = None;
+    let mut pids = std::collections::HashSet::new();
+    while found.is_none() && std::time::Instant::now() < deadline {
+        crate::os::process::descendants(root, &mut pids);
+        found = windows().unwrap().into_iter().find(|window| {
+            pids.contains(&window.pid) && {
+                let hwnd = HWND(window.id.parse::<usize>().unwrap() as *mut _);
+                class_name(hwnd) == "ConsoleWindowClass"
+            }
+        });
+        std::thread::sleep(Duration::from_millis(80));
+    }
+    // Only our own process: it ends by itself after the ping.
+    let status = child.wait().unwrap();
+    let window = found.expect("no ConsoleWindowClass window of a descendant within 5 s");
+    assert!(pids.contains(&window.pid));
+    assert!(status.success(), "console host exited with {status}");
 }

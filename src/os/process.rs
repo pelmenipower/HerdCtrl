@@ -106,6 +106,41 @@ pub fn quiet(command: &mut Command) -> &mut Command {
     command
 }
 
+/// A started program: its PID and a blocking wait for its exit.
+pub enum Child {
+    Std(std::process::Child),
+    #[cfg(windows)]
+    Console(platform::ConsoleChild),
+}
+
+impl Child {
+    pub fn id(&self) -> u32 {
+        match self {
+            Self::Std(child) => child.id(),
+            #[cfg(windows)]
+            Self::Console(child) => child.id(),
+        }
+    }
+
+    pub fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
+        match self {
+            Self::Std(child) => child.wait(),
+            #[cfg(windows)]
+            Self::Console(child) => child.wait(),
+        }
+    }
+}
+
+/// Starts `command` quietly (see `quiet`). Windows: a console host (`conhost.exe`) starts
+/// through `CreateProcessW` without std handles, otherwise it opens no window.
+pub fn spawn(command: &mut Command) -> std::io::Result<Child> {
+    #[cfg(windows)]
+    if super::windows::is_console_host(command.get_program()) {
+        return platform::spawn_console(command).map(Child::Console);
+    }
+    quiet(command).spawn().map(Child::Std)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,7 +206,7 @@ mod tests {
                 r#"/D /S /C ""C:\Program Files\x\x.exe" --flag""#
             )]
         );
-        let mut terminal = Command::new("wt.exe");
+        let mut terminal = Command::new("alacritty.exe");
         append_shell(&mut terminal, "echo hi");
         assert_eq!(
             terminal.get_args().collect::<Vec<_>>(),

@@ -1,5 +1,6 @@
 //! Win32 side of the OS facade. Window and monitor control live in the submodules.
 use std::{
+    ffi::OsStr,
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::Command,
@@ -7,7 +8,7 @@ use std::{
 use windows::{
     core::{w, PCWSTR},
     Win32::{
-        Foundation::GENERIC_WRITE,
+        Foundation::{GENERIC_READ, GENERIC_WRITE},
         Storage::FileSystem::{
             CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
         },
@@ -71,7 +72,7 @@ pub fn attach_parent_console() {
         let console = unsafe {
             CreateFileW(
                 w!("CONOUT$"),
-                GENERIC_WRITE.0,
+                GENERIC_READ.0 | GENERIC_WRITE.0,
                 FILE_SHARE_READ | FILE_SHARE_WRITE,
                 None,
                 OPEN_EXISTING,
@@ -182,8 +183,25 @@ pub fn shell_command(script: &str) -> Command {
 }
 
 /// Appends "run `script` through `cmd.exe`" to a terminal's command line.
+/// Windows Terminal (`wt.exe`) splits its command line at `;`, so it is escaped there.
 pub fn append_shell(command: &mut Command, script: &str) {
-    command.raw_arg(format!("cmd.exe {}", cmd_arguments(script)));
+    let script = if file_name_is(command.get_program(), "wt.exe") {
+        script.replace(';', r"\;")
+    } else {
+        script.to_string()
+    };
+    command.raw_arg(format!("cmd.exe {}", cmd_arguments(&script)));
+}
+
+fn file_name_is(program: &OsStr, name: &str) -> bool {
+    Path::new(program)
+        .file_name()
+        .is_some_and(|file| file.eq_ignore_ascii_case(name))
+}
+
+/// Whether `program` is the console host (`conhost.exe`), which must not get std handles.
+pub fn is_console_host(program: &OsStr) -> bool {
+    file_name_is(program, "conhost.exe")
 }
 
 #[cfg(test)]
@@ -203,6 +221,30 @@ mod unit_tests {
         assert_eq!(strip(r"\\?\UNC\s\x"), Path::new(r"\\s\x"));
         assert_eq!(strip(r"C:\x"), Path::new(r"C:\x"));
         assert_eq!(strip(r"\\s\x"), Path::new(r"\\s\x"));
+    }
+
+    #[test]
+    fn console_host_is_recognised_by_file_name() {
+        assert!(is_console_host(OsStr::new(
+            r"C:\Windows\System32\ConHost.EXE"
+        )));
+        assert!(is_console_host(OsStr::new("conhost.exe")));
+        assert!(!is_console_host(OsStr::new("wt.exe")));
+        assert!(!is_console_host(OsStr::new(r"C:\conhost.exe\x.exe")));
+    }
+
+    #[test]
+    fn append_shell_escapes_semicolons_for_windows_terminal_only() {
+        let args = |program: &str| {
+            let mut command = Command::new(program);
+            append_shell(&mut command, "a ; b");
+            command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(args(r"C:\x\WT.EXE"), [r#"cmd.exe /D /S /C "a \; b""#]);
+        assert_eq!(args("conhost.exe"), [r#"cmd.exe /D /S /C "a ; b""#]);
     }
 
     #[test]

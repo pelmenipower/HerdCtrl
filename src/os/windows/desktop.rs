@@ -39,7 +39,7 @@ pub fn outer_rect(zone: (i32, i32, u32, u32), window: RECT, frame: RECT) -> (i32
     )
 }
 
-fn handle(raw: isize) -> HWND {
+fn handle(raw: usize) -> HWND {
     HWND(raw as *mut c_void)
 }
 
@@ -141,7 +141,7 @@ pub fn windows() -> Result<Vec<Window>, String> {
         let list = unsafe { &mut *(state.0 as *mut Vec<Window>) };
         if candidate(hwnd) {
             list.push(Window {
-                id: (hwnd.0 as isize).to_string(),
+                id: (hwnd.0 as usize).to_string(),
                 pid: effective_pid(hwnd),
             });
         }
@@ -192,7 +192,7 @@ fn off_zone(frame: RECT, zone: (i32, i32, u32, u32)) -> bool {
 }
 
 pub fn position(window: &Window, bounds: (i32, i32, u32, u32)) -> Result<(), String> {
-    let hwnd = handle(window.id.parse::<isize>().map_err(|_| GONE.to_string())?);
+    let hwnd = handle(window.id.parse::<usize>().map_err(|_| GONE.to_string())?);
     verify(hwnd, window.pid)?;
     // SAFETY: plain query; a hung thread would block the calls below, so check first.
     if unsafe { IsHungAppWindow(hwnd) }.as_bool() {

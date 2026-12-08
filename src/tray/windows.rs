@@ -656,7 +656,7 @@ mod tests {
     fn autostart_roundtrip_uses_the_isolated_root() {
         // Only with an isolated root; never touches the real Run key.
         let root = format!(r"Software\HerdCtrlTest\tray-{}", std::process::id());
-        std::env::set_var(registry::ROOT_ENV, &root);
+        let _guard = IsolatedRoot::new(&root);
         let run = autostart_key(RUN_KEY);
         let approved = autostart_key(STARTUP_APPROVED_KEY);
         assert!(run.starts_with(&root));
@@ -674,14 +674,40 @@ mod tests {
         set_autostart(false).unwrap();
         assert!(!autostart_enabled());
         assert_eq!(registry::read_string(&run, AUTOSTART_VALUE), Ok(None));
-        let key = wide(&root);
-        // SAFETY: NUL-terminated key below HKCU that only this test created.
-        unsafe {
-            let _ = windows::Win32::System::Registry::RegDeleteTreeW(
-                windows::Win32::System::Registry::HKEY_CURRENT_USER,
-                PCWSTR(key.as_ptr()),
-            );
+    }
+
+    /// Points the registry root at a test key; on drop (also after a panic) deletes the key
+    /// and restores the earlier value of the variable.
+    struct IsolatedRoot {
+        root: String,
+        previous: Option<std::ffi::OsString>,
+    }
+
+    impl IsolatedRoot {
+        fn new(root: &str) -> Self {
+            let previous = std::env::var_os(registry::ROOT_ENV);
+            std::env::set_var(registry::ROOT_ENV, root);
+            Self {
+                root: root.to_string(),
+                previous,
+            }
         }
-        std::env::remove_var(registry::ROOT_ENV);
+    }
+
+    impl Drop for IsolatedRoot {
+        fn drop(&mut self) {
+            let key = wide(&self.root);
+            // SAFETY: NUL-terminated key below HKCU that only this test created.
+            unsafe {
+                let _ = windows::Win32::System::Registry::RegDeleteTreeW(
+                    windows::Win32::System::Registry::HKEY_CURRENT_USER,
+                    PCWSTR(key.as_ptr()),
+                );
+            }
+            match &self.previous {
+                Some(value) => std::env::set_var(registry::ROOT_ENV, value),
+                None => std::env::remove_var(registry::ROOT_ENV),
+            }
+        }
     }
 }

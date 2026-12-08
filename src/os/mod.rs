@@ -108,6 +108,11 @@ impl Backend {
         (self == Self::Gnome).then_some("Extension connected")
     }
 
+    /// Legend under the canvas while a monitor has a reserved (hatched) area.
+    pub fn reserved_area_hint(self) -> &'static str {
+        "Hatched areas: top bar and dock stay free"
+    }
+
     pub fn monitors(self) -> Result<Vec<Monitor>, String> {
         match self {
             Self::X11 => linux::monitors(),
@@ -175,6 +180,11 @@ impl Backend {
         None
     }
 
+    /// Legend under the canvas while a monitor has a reserved (hatched) area.
+    pub fn reserved_area_hint(self) -> &'static str {
+        "Hatched areas: the taskbar stays free"
+    }
+
     pub fn monitors(self) -> Result<Vec<Monitor>, String> {
         self::windows::monitors::monitors()
     }
@@ -235,6 +245,12 @@ mod tests {
             "GNOME extension not reachable"
         );
         assert_eq!(Backend::UnsupportedWayland.label(), "Wayland · unsupported");
+        for backend in [Backend::X11, Backend::Gnome, Backend::UnsupportedWayland] {
+            assert_eq!(
+                backend.reserved_area_hint(),
+                "Hatched areas: top bar and dock stay free"
+            );
+        }
     }
 }
 
@@ -259,5 +275,9 @@ mod tests {
             );
         }
         assert_eq!(SUPER_LABEL, "Win");
+        assert_eq!(
+            backend.reserved_area_hint(),
+            "Hatched areas: the taskbar stays free"
+        );
     }
 }

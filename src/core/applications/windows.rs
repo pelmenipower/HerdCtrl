@@ -228,7 +228,9 @@ fn known_exec_arg(program: &str) -> Option<Vec<String>> {
         "cmd.exe" => &["/C"],
         "powershell.exe" | "pwsh.exe" => &["-NoLogo", "-Command"],
         "alacritty.exe" | "mintty.exe" => &["-e"],
-        "wezterm-gui.exe" => &["start", "--"],
+        // `--always-new-process`: a running WezTerm GUI would otherwise own the new window.
+        "wezterm-gui.exe" => &["start", "--always-new-process", "--"],
+        "conemu64.exe" => &["-nosingle", "-run"],
         _ => return None,
     };
     Some(args.iter().map(|arg| arg.to_string()).collect())
@@ -370,6 +372,18 @@ mod tests {
             Some(vec!["-w".into(), "new".into()])
         );
         assert_eq!(known_exec_arg("cmd.exe"), Some(vec!["/C".into()]));
+        assert_eq!(
+            known_exec_arg("wezterm-gui.exe"),
+            Some(vec![
+                "start".into(),
+                "--always-new-process".into(),
+                "--".into()
+            ])
+        );
+        assert_eq!(
+            known_exec_arg("ConEmu64.exe"),
+            Some(vec!["-nosingle".into(), "-run".into()])
+        );
         assert_eq!(known_exec_arg("notepad.exe"), None);
     }
 
