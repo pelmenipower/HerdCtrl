@@ -551,9 +551,9 @@ impl Dashboard {
                         },
                     );
                 }
-                match (self.backend, &self.display_error) {
-                    (Backend::Gnome, None) => {
-                        theme::pill(ui, "Extension connected", Tone::Ok);
+                match (self.backend.bridge_pill(), &self.display_error) {
+                    (Some(pill), None) => {
+                        theme::pill(ui, pill, Tone::Ok);
                     }
                     (_, Some(error)) => {
                         theme::pill(ui, "Displays unavailable", Tone::Danger).on_hover_text(error);
@@ -563,10 +563,10 @@ impl Dashboard {
                 theme::pill(
                     ui,
                     self.backend.label(),
-                    if self.backend == Backend::UnsupportedWayland {
-                        Tone::Danger
-                    } else {
+                    if self.backend.supported() {
                         Tone::Ok
+                    } else {
+                        Tone::Danger
                     },
                 );
             });
@@ -984,7 +984,7 @@ impl Dashboard {
 
     fn first_run(&mut self, ui: &mut egui::Ui) {
         let p = theme::palette(ui.ctx());
-        let connected = self.display_error.is_none() && self.backend != Backend::UnsupportedWayland;
+        let connected = self.display_error.is_none() && self.backend.supported();
         let mut create = false;
         let mut autostart = false;
         let mut identify = false;
@@ -1003,25 +1003,13 @@ impl Dashboard {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(theme::strong("Set up HerdCtrl").size(20.0));
                             ui.label(
-                                RichText::new("Arrange windows across your monitors with one hotkey.")
-                                    .color(p.muted),
+                                RichText::new(
+                                    "Arrange windows across your monitors with one hotkey.",
+                                )
+                                .color(p.muted),
                             );
                         });
-                        let backend_text = match self.backend {
-                            Backend::Gnome => (
-                                if connected { "GNOME extension connected" } else { "GNOME extension not reachable" },
-                                if connected {
-                                    "Lets HerdCtrl see monitors and move windows on Wayland."
-                                } else {
-                                    "Run scripts/install-gnome-extension.sh, log out and back in, then Refresh displays."
-                                },
-                            ),
-                            Backend::X11 => ("X11 session", "Windows are moved through wmctrl."),
-                            Backend::UnsupportedWayland => (
-                                "Unsupported Wayland desktop",
-                                "HerdCtrl supports GNOME 50 with its extension, or an X11 session.",
-                            ),
-                        };
+                        let backend_text = self.backend.setup_step(connected);
                         step(ui, 1, connected, backend_text.0, backend_text.1, None);
                         let monitors = format!(
                             "{} monitor{} detected",

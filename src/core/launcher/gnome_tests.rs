@@ -2,7 +2,7 @@
 use super::*;
 use crate::core::{config::Zone, monitor::Bounds};
 use serde_json::{json, Value};
-use std::{fs, path::PathBuf, sync::mpsc};
+use std::{fs, path::PathBuf, process::Command, sync::mpsc};
 
 struct Sample(PathBuf);
 
@@ -203,10 +203,7 @@ fn gnome_live_terminal_program_has_tty_and_reuses_its_window() {
         .iter()
         .filter(|w| {
             !before.contains(&w.id)
-                && matching::ProcessIdentity::read(w.pid)
-                    .terminal_command
-                    .as_deref()
-                    == Some(&command)
+                && process::identity(w.pid).terminal_command.as_deref() == Some(&command)
         })
         .cloned()
         .collect();
@@ -241,12 +238,7 @@ fn gnome_live_terminal_program_has_tty_and_reuses_its_window() {
     let after = Backend::Gnome.windows().unwrap();
     let owned_after: Vec<_> = after
         .iter()
-        .filter(|w| {
-            matching::ProcessIdentity::read(w.pid)
-                .terminal_command
-                .as_deref()
-                == Some(&command)
-        })
+        .filter(|w| process::identity(w.pid).terminal_command.as_deref() == Some(&command))
         .collect();
     assert_eq!(
         owned_after.len(),

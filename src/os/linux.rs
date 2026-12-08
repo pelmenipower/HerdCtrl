@@ -1,5 +1,17 @@
+use super::{process::Identity, Window};
 use crate::core::monitor::Monitor;
-use std::{collections::HashSet, process::Command};
+use std::{
+    collections::HashSet,
+    ffi::OsString,
+    fs,
+    io::Read,
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::PermissionsExt,
+    },
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 pub fn output(program: &str, args: &[&str]) -> Result<String, String> {
     let result = Command::new("timeout")
@@ -79,12 +91,6 @@ fn geometry(value: &str) -> Option<(u32, u32, i32, i32)> {
         coords[..second].parse().ok()?,
         coords[second..].parse().ok()?,
     ))
-}
-
-#[derive(Clone, Debug, serde::Deserialize)]
-pub struct Window {
-    pub id: String,
-    pub pid: u32,
 }
 
 pub fn parse_windows(raw: &str) -> Vec<Window> {
@@ -174,6 +180,116 @@ pub fn position(id: &str, (x, y, width, height): (i32, i32, u32, u32)) -> Result
         &["-ir", id, "-e", &format!("0,{x},{y},{width},{height}")],
     )?;
     Ok(())
+}
+
+pub fn executable_path(program: &str) -> Option<PathBuf> {
+    let runnable = |path: PathBuf| {
+        fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    };
+    if program.contains('/') {
+        let path = PathBuf::from(program);
+        return runnable(path.clone())
+            .then(|| fs::canonicalize(path).ok())
+            .flatten();
+    }
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .map(|p| p.join(program))
+            .find(|p| runnable(p.clone()))
+            .and_then(|p| fs::canonicalize(p).ok())
+    })
+}
+
+pub fn identity(pid: u32) -> Identity {
+    let directory = PathBuf::from(format!("/proc/{pid}"));
+    let environment = fs::read(directory.join("environ")).unwrap_or_default();
+    let variable = |key: &[u8]| {
+        environment
+            .split(|byte| *byte == 0)
+            .find_map(|item| item.strip_prefix(key))
+    };
+    let executable = fs::read_link(directory.join("exe")).ok();
+    Identity {
+        executable_replaced: executable
+            .as_ref()
+            .is_some_and(|path| path.as_os_str().as_bytes().ends_with(b" (deleted)")),
+        executable,
+        desktop_file: variable(b"GIO_LAUNCHED_DESKTOP_FILE=")
+            .map(|value| PathBuf::from(OsString::from_vec(value.to_vec())))
+            .and_then(|path| fs::canonicalize(path).ok()),
+        terminal_command: variable(b"HERDCTRL_TERMINAL_COMMAND=")
+            .and_then(|value| String::from_utf8(value.to_vec()).ok()),
+    }
+}
+
+pub fn command_line(pid: u32) -> Option<Vec<String>> {
+    let raw = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    Some(
+        raw.split(|byte| *byte == 0)
+            .filter(|arg| !arg.is_empty())
+            .map(|arg| String::from_utf8_lossy(arg).into_owned())
+            .collect(),
+    )
+}
+
+pub fn identifies_app(path: &Path) -> bool {
+    let mut magic = [0; 4];
+    if !fs::File::open(path).is_ok_and(|mut file| file.read_exact(&mut magic).is_ok())
+        || magic != *b"\x7fELF"
+    {
+        return false;
+    }
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    ![
+        "sh",
+        "dash",
+        "bash",
+        "zsh",
+        "fish",
+        "env",
+        "node",
+        "nodejs",
+        "java",
+        "ruby",
+        "perl",
+        "flatpak",
+        "snap",
+        "xdg-terminal-exec",
+    ]
+    .contains(&name.as_ref())
+        && !name.starts_with("python")
+}
+
+/// Asks the X server (the editor runs on X11 or XWayland) whether Super is held.
+pub fn super_held() -> bool {
+    use x11_dl::xlib;
+    let Ok(xlib) = xlib::Xlib::open() else {
+        return false;
+    };
+    // SAFETY: a private, short-lived display connection; every out-pointer is a valid local.
+    unsafe {
+        let display = (xlib.XOpenDisplay)(std::ptr::null());
+        if display.is_null() {
+            return false;
+        }
+        let root = (xlib.XDefaultRootWindow)(display);
+        let (mut root_return, mut child) = (0, 0);
+        let (mut root_x, mut root_y, mut x, mut y) = (0, 0, 0, 0);
+        let mut mask = 0;
+        (xlib.XQueryPointer)(
+            display,
+            root,
+            &mut root_return,
+            &mut child,
+            &mut root_x,
+            &mut root_y,
+            &mut x,
+            &mut y,
+            &mut mask,
+        );
+        (xlib.XCloseDisplay)(display);
+        mask & xlib::Mod4Mask != 0
+    }
 }
 
 #[cfg(test)]

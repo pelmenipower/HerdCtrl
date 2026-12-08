@@ -6,6 +6,8 @@ use std::{process::Command, sync::OnceLock};
 static OWN: OnceLock<Vec<&'static str>> = OnceLock::new();
 
 /// Records the variables this process set for itself. Only the first call counts.
+// Only the Linux renderer records variables.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn record(names: Vec<&'static str>) {
     let _ = OWN.set(names);
 }

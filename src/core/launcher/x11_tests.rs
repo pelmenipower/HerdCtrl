@@ -1,7 +1,10 @@
 //! Opt-in tests against a real EWMH window manager, including Xvfb + Openbox.
 use super::*;
-use crate::core::{config::Zone, monitor::Bounds};
-use std::{fs, sync::mpsc};
+use crate::{
+    core::{config::Zone, monitor::Bounds},
+    os::linux,
+};
+use std::{fs, process::Command, sync::mpsc};
 
 struct TestWindow(String);
 

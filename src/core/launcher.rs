@@ -1,17 +1,18 @@
 use super::{applications, config::View};
-use crate::os::{linux, Backend};
+use crate::os::{process, Backend, Window};
 use std::{
     collections::{HashMap, HashSet},
     fmt,
-    process::{Command, Stdio},
     sync::mpsc::Sender,
     thread,
     time::{Duration, Instant},
 };
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod gnome_tests;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
+mod linux_matching_tests;
+#[cfg(all(test, target_os = "linux"))]
 mod x11_tests;
 
 // Serialize view runs on a worker so rapid repeated clicks cannot spawn duplicates.
@@ -281,7 +282,7 @@ const SETTLE_MS: [u64; 3] = [250, 500, 1000];
 /// the zone. Re-apply it a few times; stop once the window is gone.
 fn settle(
     backend: Backend,
-    window: &linux::Window,
+    window: &Window,
     monitor: &super::monitor::Monitor,
     bounds: (i32, i32, u32, u32),
 ) {
@@ -300,7 +301,7 @@ fn launch_new(
     matcher: Option<&matching::AppMatcher>,
     monitor: &super::monitor::Monitor,
     run: Run,
-) -> Result<linux::Window, String> {
+) -> Result<Window, String> {
     let script = script(zone);
     // Checked under the app lock so a same-app zone that just launched is already visible.
     let app_running = match matcher {
@@ -325,17 +326,13 @@ fn launch_new(
             app.command()
         }
     } else if !zone.command.trim().is_empty() {
-        let mut command = Command::new("sh");
-        command.args(["-c", &zone.command]);
+        let mut command = process::shell_command(&zone.command);
         crate::os::child_env::clean(&mut command);
         command
     } else {
         return Err("Choose an application for this zone before launching".into());
     };
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+    let mut child = process::quiet(&mut command)
         .spawn()
         .map_err(|error| format!("Could not start application: {error}"))?;
     let pid = child.id();
@@ -357,7 +354,7 @@ fn launch_new(
     let deadline = delay_end + Duration::from_secs(5);
     let mut pids = HashSet::new();
     loop {
-        linux::descendants(pid, &mut pids);
+        process::descendants(pid, &mut pids);
         if Instant::now() >= delay_end {
             let windows = run.backend.windows()?;
             let mut claimed = run
@@ -376,13 +373,11 @@ fn launch_new(
             for window in &windows {
                 *windows_per_pid.entry(window.pid).or_default() += 1;
             }
-            let weak = |window: &linux::Window| {
+            let weak = |window: &Window| {
                 matcher.is_some_and(|matcher| matcher.owns_pid(window.pid))
-                    && !linux::has_ancestor(window.pid, &other_roots)
+                    && !process::has_ancestor(window.pid, &other_roots)
                     && script_matches(
-                        matching::ProcessIdentity::read(window.pid)
-                            .terminal_command
-                            .as_deref(),
+                        process::identity(window.pid).terminal_command.as_deref(),
                         script,
                         windows_per_pid
                             .get(&window.pid)
@@ -423,12 +418,12 @@ fn script_matches(marker: Option<&str>, script: &str, shared_process: bool) -> b
 }
 
 fn pick(
-    windows: Vec<linux::Window>,
+    windows: Vec<Window>,
     initial: &HashSet<String>,
     own: &HashSet<u32>,
-    weak: impl Fn(&linux::Window) -> bool,
+    weak: impl Fn(&Window) -> bool,
     claimed: &mut HashSet<String>,
-) -> Option<linux::Window> {
+) -> Option<Window> {
     let fresh: Vec<_> = windows
         .into_iter()
         .filter(|window| !initial.contains(&window.id) && !claimed.contains(&window.id))
@@ -449,8 +444,8 @@ fn pick(
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn window(id: &str, pid: u32) -> linux::Window {
-        linux::Window { id: id.into(), pid }
+    fn window(id: &str, pid: u32) -> Window {
+        Window { id: id.into(), pid }
     }
 
     #[test]
@@ -490,7 +485,7 @@ mod tests {
             ]
         };
         let mut claimed = HashSet::new();
-        let weak = |window: &linux::Window| window.pid == 200;
+        let weak = |window: &Window| window.pid == 200;
         let picked = pick(windows(), &existing, &own, weak, &mut claimed).unwrap();
         assert_eq!(picked.id, "child");
         assert!(pick(windows(), &existing, &own, weak, &mut claimed)
