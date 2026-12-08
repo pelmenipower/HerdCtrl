@@ -33,12 +33,15 @@ Die Oberfläche ist englisch. Bedienelemente stehen hier mit ihrem Namen in der 
 |---|---|---|---|
 | Ubuntu **X11**, EWMH-Fenstermanager | `wmctrl` | `xrandr --verbose` | X11-Tastengriffe (physische Tastencodes) |
 | **GNOME 50 unter Wayland** | HerdCtrl-Shell-Erweiterung (Mutter-API) | Erweiterung: Anschlüsse, logische Rechtecke, Skalierung, Arbeitsbereich | Compositor-Griffe über die Erweiterung (aktuelles Tastaturlayout) |
+| **Windows 10/11** (x86_64) | Win32-Fenster-API (nie über den Titel, PID wird geprüft) | Windows-Anzeigeeinstellungen: Anschlüsse, Arbeitsbereich, Skalierung | Tastengriffe des Tray-Prozesses (siehe [Globale Hotkeys](#globale-hotkeys)) |
 
 Andere Wayland-Compositoren erkennt HerdCtrl und meldet sie als **Wayland · unsupported**. Wayland-Fenster steuert HerdCtrl nie über `wmctrl`.
 
-Der Editor selbst läuft über X11 bzw. XWayland. Unter GNOME schränkt das nicht ein, welche Fenster er steuern kann: native Wayland- und XWayland-Fenster gehen beide.
+Der Editor selbst läuft unter Linux über X11 bzw. XWayland. Unter GNOME schränkt das nicht ein, welche Fenster er steuern kann: native Wayland- und XWayland-Fenster gehen beide.
 
 ### Renderer
+
+Unter Windows zeichnet der Editor mit wgpu (DX12 oder Vulkan, mit WARP als Rückfall ohne GPU-Treiber). `HERDCTRL_RENDERER=glow` wählt OpenGL und braucht weniger Speicher. Der Rest dieses Abschnitts gilt für Linux.
 
 Der Editor zeichnet mit **Vulkan** (wgpu) und lässt den Vulkan-Loader nur den Treiber der **primären GPU** öffnen (die, auf der die Firmware gestartet hat, laut `/sys/class/drm`). So wird LLVM nicht geladen, das der OpenGL-Treiber von Mesa und der Software-Treiber lavapipe brauchen, und der Editor bleibt bei 29 bis 31 statt etwa 85 MB. Auf Laptops mit zusätzlicher dedizierter GPU bleibt diese im Ruhezustand.
 
@@ -80,7 +83,32 @@ Optionen (`bash install.sh --help`):
 
 Exit-Codes: 0 Erfolg oder nichts zu tun, 1 Fehler, 2 falsche Bedienung, 10 Update verfügbar (`--check`).
 
-Der Installer gibt es erst ab Release 0.2.0. Release 0.1.0 hat noch keinen; dafür gilt weiter [Aus dem Quellcode bauen](#aus-dem-quellcode-bauen) oder das Tarball unter [Download prüfen](#download-prüfen). Windows folgt später.
+Der Installer gibt es erst ab Release 0.2.0. Release 0.1.0 hat noch keinen; dafür gilt weiter [Aus dem Quellcode bauen](#aus-dem-quellcode-bauen) oder das Tarball unter [Download prüfen](#download-prüfen).
+
+### Installieren unter Windows
+
+Für Windows 10 oder 11 (x86_64). In PowerShell:
+
+```powershell
+irm https://github.com/pelmenipower/HerdCtrl/releases/latest/download/install.ps1 | iex
+```
+
+Der Installer arbeitet nur für deinen Benutzer, ohne Adminrechte. Er installiert nach `%LOCALAPPDATA%\Programs\HerdCtrl`, legt einen Eintrag im Startmenü an und trägt den Ordner in den Benutzer-`PATH` ein, damit `herdctrl` im Terminal funktioniert. Die Prüfsummen stehen in `SHA256SUMS` im Release.
+
+Optionen (an `install.ps1` übergeben, etwa nach dem Herunterladen der Datei):
+
+| Option | Wirkung |
+|---|---|
+| `-Version X.Y.Z` | Dieses Release statt des neuesten installieren |
+| `-Archive PATH` | Lokales Archiv installieren. **Prüft keine Prüfsummen**; nimm nur Dateien, denen du vertraust. |
+| `-Check` | Installierte und neueste Version melden |
+| `-Reinstall` | Auch installieren, wenn diese Version schon installiert ist |
+| `-Uninstall` | HerdCtrl entfernen; deine Layouts bleiben |
+| `-Purge` | Mit `-Uninstall`: zusätzlich die Konfiguration löschen |
+
+Die `herdctrl.exe` ist nicht signiert. Windows SmartScreen kann deshalb beim ersten Start warnen. Ob ein Download echt ist, zeigen die Prüfsummen in `SHA256SUMS`.
+
+Ein Update geht mit demselben Einzeiler oder mit `herdctrl-update.ps1`, auch über **Update to X…** im Tray-Menü.
 
 ### Aus dem Quellcode bauen
 
@@ -147,6 +175,8 @@ Ohne Quellbaum (Installation per Installer) holt `herdctrl-update --extension` d
 Der Tray nutzt das StatusNotifierItem-Protokoll. GNOME zeigt ihn nur mit der AppIndicator-Erweiterung an (`ubuntu-appindicators@ubuntu.com`, unter Ubuntu standardmäßig an). Ohne Tray-Host funktionieren die Hotkeys trotzdem, nur das Symbol fehlt. Es erscheint, sobald ein Host da ist, zum Beispiel nach dem Entsperren.
 
 ## Update und Deinstallation
+
+Unter Windows siehe [Installieren unter Windows](#installieren-unter-windows): Update mit dem Einzeiler oder `herdctrl-update.ps1`, Deinstallation mit `install.ps1 -Uninstall` (und `-Purge`).
 
 ### Update
 
@@ -298,6 +328,8 @@ Unter GNOME füllen Zonen den **Arbeitsbereich** jedes Monitors: Obere Leiste un
 2. Die ganze Kombination drücken, zum Beispiel **Super+Alt** halten und **D** drücken. Mindestens ein Modifikator (Super, Strg, Alt oder Umschalt) ist nötig.
 3. **Save**. Der Tray übernimmt neue Hotkeys nach etwa einer Sekunde. Bis dahin steht im Kopf *save to apply hotkeys*.
 
+Unter Windows heißt die Taste **Win**. Viele Win-Kombinationen hat Windows selbst reserviert; empfohlen sind Kombinationen mit `Ctrl+Alt+…`. Ist eine Kombination schon belegt, meldet der Tray das.
+
 **Escape** oder **Cancel** beendet die Aufnahme, ebenso ein Klick in ein Textfeld. Nicht unterstützte Tasten zeigen einen Hinweis. **Clear** entfernt den Hotkey. Gespeichert wird er als Text, zum Beispiel `Super+Alt+KeyD`.
 
 Gut zu wissen:
@@ -355,6 +387,7 @@ Programme, die sich selbst aktualisieren (die laufende Programmdatei erscheint a
 | **Check for updates daily** | Schaltet die tägliche Update-Prüfung (siehe [Update-Prüfung und Datenschutz](#update-prüfung-und-datenschutz)). |
 | **Quit HerdCtrl** | Beendet den Tray und gibt die Hotkeys frei. |
 
+- Unter Windows erscheint das Symbol im Infobereich der Taskleiste. **Start at login** schreibt dort einen Wert unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (unter *Einstellungen › Apps › Autostart* kannst du ihn ein- und ausschalten), und **Quit HerdCtrl** beendet den Tray.
 - Der Editor startet beim Öffnen auch den Tray, falls er nicht läuft. Speichern im Editor startet ihn wieder, falls du ihn beendet hattest.
 - Der Tray lädt `layouts.json` etwa eine Sekunde nach jeder Änderung neu, auch wenn du die Datei von Hand bearbeitest.
 - Pro Layout-Datei läuft nur ein Tray, ein zweiter beendet sich.
@@ -375,6 +408,8 @@ Das runde Symbol im Kopf wechselt zwischen **System**, **Dark** und **Light**. M
 | `~/.config/herdctrl/update.json` | Update-Prüfung: Einstellung, Zeit der letzten Prüfung, neueste Version, zuletzt gemeldete Version |
 | `~/.local/share/herdctrl/installed-version` | Stempel des Installers mit der installierten Version |
 | `~/.config/autostart/herdctrl.desktop` | Existiert, solange **Start at login** an ist |
+| `%LOCALAPPDATA%\herdctrl\layouts.json` | Windows: Ort der Layouts, die übrigen Dateien liegen im selben Ordner. Ist `XDG_CONFIG_HOME` gesetzt, hat es Vorrang. |
+| `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` | Windows: Wert, solange **Start at login** an ist |
 | `$XDG_RUNTIME_DIR/herdctrl-{tray,editor}-<hash>.lock` | Sperren für Editor und Tray, ein Paar je Layout-Datei (der Hash ist FNV-1a über den Pfad und bleibt zwischen Toolchains gleich) |
 
 ### layouts.json
@@ -427,6 +462,11 @@ Unbekannte Felder werden abgelehnt. Gespeichert wird über eine private Zwischen
 - Eine Anwendungszone und ein eigener Befehl für **dasselbe Programm** in einer View werden nicht unterstützt, weil sich ihre Fenster nicht sicher unterscheiden lassen.
 - Fenstermanager und Programme können Mindestgrößen erzwingen oder Rahmen hinzufügen. Pixelgenaue Außenmaße hängen deshalb vom Desktop ab.
 - Sehr kurzlebige Startprozesse können enden, bevor HerdCtrl ihre Kinder sieht.
+- **Windows, Terminals:** Standard ist eine klassische Konsole (`conhost.exe`). Fenster von Windows Terminal landen im gemeinsamen Windows-Terminal-Prozess und lassen sich nicht sicher zuordnen und platzieren. Ist Alacritty, WezTerm, mintty oder ConEmu installiert, bevorzugt HerdCtrl diesen Emulator. Wer Windows Terminal ausdrücklich wählt, bekommt Fenster, die HerdCtrl nicht verschiebt.
+- **Windows, Anwendungen:** Microsoft-Store-Apps (MSIX, zum Beispiel Editor, Rechner und unter Windows 11 Windows Terminal) fehlen in der Anwendungsauswahl; als Ausweg bleibt **Custom command**.
+- **Windows, Rechte:** Fenster von Programmen, die als Administrator laufen, kann HerdCtrl nicht verschieben. Starte HerdCtrl selbst nicht als Administrator.
+- **Windows, Desktops:** Fenster auf anderen virtuellen Desktops werden nicht wiederverwendet. Laufende Terminalfenster mit Skript werden ebenfalls nicht wiederverwendet.
+- **Windows, Renderer:** Standard ist wgpu (DX12/Vulkan); `HERDCTRL_RENDERER=glow` spart Speicher.
 - Noch nicht geprüft: absolute Fensterursprünge nativer Wayland-Fenster, gebrochene Skalierung und das Ein- und Ausstecken von Monitoren unter GNOME.
 
 ## Fehlerbehebung
@@ -440,6 +480,10 @@ Unbekannte Felder werden abgelehnt. Gespeichert wird über eine private Zwischen
 | Hotkey tut nichts | Tray-Anzeige im Kopf prüfen, nach der Aufnahme speichern und auf eine Konflikt-Benachrichtigung achten. Eventuell belegt der Desktop die Kombination. |
 | Eine Zone meldet immer *No new … window appeared* | Die Anwendung holt nur ihr vorhandenes Fenster nach vorn. Ein Fenster je Anwendung verwenden oder einen eigenen Befehl mit Neues-Fenster-Option. |
 | Editorfenster bleibt leer, zeigt Darstellungsfehler oder stürzt ab | Mit `HERDCTRL_RENDERER=glow` starten, um OpenGL zu nutzen, und GPU und Treiber melden. |
+| Windows: Welche Version läuft? | `herdctrl --version` in einem Terminal aufrufen. |
+| Windows: Der Tray läuft noch | Über sein Menü mit **Quit HerdCtrl** beenden. |
+| Windows: Hotkey wird als belegt gemeldet | Eine andere Kombination wählen, am besten `Ctrl+Alt+…`. |
+| Windows: SmartScreen warnt beim Start | Die Exe ist nicht signiert; Prüfsummen mit `SHA256SUMS` vergleichen. |
 | Zonen überdecken die obere Leiste | Erweiterung aktualisieren und ab- und wieder anmelden, damit sie den Arbeitsbereich meldet. |
 
 ## Entwicklung
