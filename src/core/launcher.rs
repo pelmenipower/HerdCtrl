@@ -416,6 +416,29 @@ fn wait_for_window(
     }
 }
 
+/// The AUMID to activate instead of spawning: a packaged app without a terminal program.
+fn activation<'a>(app: Option<&'a applications::InstalledApp>, script: &str) -> Option<&'a str> {
+    match app.map(|app| &app.start) {
+        Some(applications::Start::Activate(aumid)) if script.trim().is_empty() => Some(aumid),
+        _ => None,
+    }
+}
+
+/// Processes whose new windows belong to this zone. An activated root can be an app that ran long
+/// before the launch, so only the process itself counts then, never programs it started earlier.
+fn own_processes(root: u32, activated: bool, known: &mut HashSet<u32>) {
+    if activated {
+        known.insert(root);
+    } else {
+        process::descendants(root, known);
+    }
+}
+
+/// Timeout text for an app that is running but opened no second window.
+fn single_instance_message(name: &str) -> String {
+    format!("{name} is already running and offers no way to open a second window, so none opened. Open another window manually, then launch the workspace again.")
+}
+
 fn launch_new(
     index: usize,
     zone: &super::config::Zone,
@@ -435,28 +458,41 @@ fn launch_new(
             .any(|window| matcher.owns_pid(window.pid)),
         _ => false,
     };
+    let activated = activation(app, script);
     // Set when the app is running but offers no New Window action, so no second window can open.
     let mut single_instance = None;
-    let mut command = if let Some(app) = app {
-        if !script.trim().is_empty() {
-            app.terminal_command(script)?
-        } else if let Some(command) = app_running.then(|| app.new_window_command()).flatten() {
-            command
-        } else {
+    let started = match activated {
+        Some(aumid) => {
             if app_running {
-                single_instance = Some(app.application.name.as_str());
+                single_instance = app.map(|app| app.application.name.as_str());
             }
-            app.command()
+            process::activate(aumid)
         }
-    } else if !zone.command.trim().is_empty() {
-        let mut command = process::shell_command(&zone.command);
-        crate::os::child_env::clean(&mut command);
-        command
-    } else {
-        return Err("Choose an application for this zone before launching".into());
+        None => {
+            let mut command = if let Some(app) = app {
+                if !script.trim().is_empty() {
+                    app.terminal_command(script)?
+                } else if let Some(command) =
+                    app_running.then(|| app.new_window_command()).flatten()
+                {
+                    command
+                } else {
+                    if app_running {
+                        single_instance = Some(app.application.name.as_str());
+                    }
+                    app.command()
+                }
+            } else if !zone.command.trim().is_empty() {
+                let mut command = process::shell_command(&zone.command);
+                crate::os::child_env::clean(&mut command);
+                command
+            } else {
+                return Err("Choose an application for this zone before launching".into());
+            };
+            process::spawn(&mut command)
+        }
     };
-    let mut child = process::spawn(&mut command)
-        .map_err(|error| format!("Could not start application: {error}"))?;
+    let child = started.map_err(|error| format!("Could not start application: {error}"))?;
     let pid = child.id();
     run.roots
         .lock()
@@ -467,11 +503,20 @@ fn launch_new(
         index,
     };
     let (exit_tx, exit_rx) = std::sync::mpsc::channel();
-    thread::spawn(move || {
-        if let Ok(status) = child.wait() {
-            let _ = exit_tx.send(status);
-        }
-    });
+    // An activated app may be a process that ran before the launch: its exit is not this zone's
+    // error. Its handle stays open until the search ends, so its PID cannot be reused meanwhile.
+    let _activated_process = if activated.is_some() {
+        drop(exit_tx);
+        Some(child)
+    } else {
+        let mut child = child;
+        thread::spawn(move || {
+            if let Ok(status) = child.wait() {
+                let _ = exit_tx.send(status);
+            }
+        });
+        None
+    };
     let delay_end = Instant::now() + Duration::from_millis(zone.delay_ms);
     let deadline = delay_end + Duration::from_secs(5);
     let mut pids = HashSet::new();
@@ -480,7 +525,7 @@ fn launch_new(
         run.cancel,
         deadline,
         || {
-            process::descendants(pid, &mut pids);
+            own_processes(pid, activated.is_some(), &mut pids);
             if Instant::now() >= delay_end {
                 if !placing_sent {
                     placing_sent = true;
@@ -536,7 +581,7 @@ fn launch_new(
         },
         || {
             if let Some(name) = single_instance {
-                return format!("{name} is already running and its desktop entry offers no New Window action, so no second window opened. Open another window manually, then launch the workspace again.");
+                return single_instance_message(name);
             }
             match app {
                 Some(app) => format!("No new {} window appeared within 5 s.", app.application.name),
@@ -578,6 +623,56 @@ fn pick(
 
 #[cfg(test)]
 mod tests {
+    fn installed_app() -> applications::InstalledApp {
+        applications::InstalledApp {
+            application: super::super::config::Application {
+                id: "example".into(),
+                name: "Example".into(),
+            },
+            description: String::new(),
+            argv: vec![],
+            directory: None,
+            desktop_file: Default::default(),
+            is_terminal: false,
+            terminal_exec: None,
+            new_window_argv: None,
+            start: applications::Start::Spawn,
+        }
+    }
+
+    #[test]
+    fn only_packaged_apps_without_a_program_are_activated() {
+        let mut app = installed_app();
+        assert_eq!(activation(Some(&app), ""), None);
+        app.start = applications::Start::Activate("Vendor.App_abc!App".into());
+        assert_eq!(activation(Some(&app), ""), Some("Vendor.App_abc!App"));
+        assert_eq!(
+            activation(
+                Some(&app),
+                "  
+"
+            ),
+            Some("Vendor.App_abc!App")
+        );
+        assert_eq!(activation(Some(&app), "htop"), None);
+        assert_eq!(activation(None, ""), None);
+    }
+
+    #[test]
+    fn an_activated_root_owns_only_itself() {
+        let mut known = HashSet::from([1]);
+        own_processes(4242, true, &mut known);
+        assert_eq!(known, HashSet::from([1, 4242]));
+    }
+
+    #[test]
+    fn single_instance_message_names_the_app() {
+        assert_eq!(
+            single_instance_message("Editor"),
+            "Editor is already running and offers no way to open a second window, so none opened. Open another window manually, then launch the workspace again."
+        );
+    }
+
     use super::*;
     use std::cell::Cell;
 

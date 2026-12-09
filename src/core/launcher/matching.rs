@@ -1,5 +1,5 @@
 use crate::{
-    core::applications::{executable_path, InstalledApp},
+    core::applications::{executable_path, InstalledApp, Start},
     os::{
         process::{self, Identity},
         Window,
@@ -10,6 +10,8 @@ use std::{collections::HashSet, fs, path::PathBuf};
 pub(super) struct AppMatcher {
     executable: Option<PathBuf>,
     pub(super) desktop_file: Option<PathBuf>,
+    /// Packaged apps: their AppUserModelID, which alone then decides ownership.
+    aumid: Option<String>,
     is_terminal: bool,
     terminal_command: String,
 }
@@ -25,12 +27,22 @@ impl AppMatcher {
         Self {
             executable,
             desktop_file: fs::canonicalize(&app.desktop_file).ok(),
+            aumid: match &app.start {
+                Start::Activate(aumid) => Some(aumid.clone()),
+                Start::Spawn => None,
+            },
             is_terminal: app.is_terminal,
             terminal_command: terminal_command.into(),
         }
     }
 
     pub fn owns(&self, identity: &Identity) -> bool {
+        if let Some(expected) = &self.aumid {
+            return identity
+                .aumid
+                .as_deref()
+                .is_some_and(|actual| actual.eq_ignore_ascii_case(expected));
+        }
         match (&self.executable, &identity.executable) {
             (Some(expected), Some(actual)) if process::same_executable(expected, actual) => true,
             // A replaced binary no longer names the app; its desktop launch marker still does.
@@ -143,5 +155,48 @@ mod tests {
         assert_eq!(reserve(windows.clone(), &mut claimed).unwrap().id, "1");
         assert_eq!(reserve(windows.clone(), &mut claimed).unwrap().id, "2");
         assert!(reserve(windows, &mut claimed).is_none());
+    }
+
+    fn app(argv: Vec<String>, start: Start) -> InstalledApp {
+        InstalledApp {
+            application: crate::core::config::Application {
+                id: "example".into(),
+                name: "Example".into(),
+            },
+            description: String::new(),
+            argv,
+            directory: None,
+            desktop_file: PathBuf::new(),
+            is_terminal: false,
+            terminal_exec: None,
+            new_window_argv: None,
+            start,
+        }
+    }
+
+    #[test]
+    fn owns_matches_the_aumid_before_the_executable() {
+        let exe = std::env::current_exe().unwrap();
+        let spawned = AppMatcher::new(
+            &app(vec![exe.to_string_lossy().into_owned()], Start::Spawn),
+            "",
+        );
+        let mut identity = process::identity(std::process::id());
+        assert!(spawned.owns(&identity));
+        identity.aumid = Some("Vendor.Other_abc!App".into());
+        assert!(spawned.owns(&identity));
+
+        let packaged = AppMatcher::new(
+            &app(vec![], Start::Activate("Vendor.App_abc!App".into())),
+            "",
+        );
+        let own = |aumid: Option<&str>| Identity {
+            executable: Some(exe.clone()),
+            aumid: aumid.map(Into::into),
+            ..Identity::default()
+        };
+        assert!(packaged.owns(&own(Some("vendor.app_ABC!app"))));
+        assert!(!packaged.owns(&own(Some("Vendor.Other_abc!App"))));
+        assert!(!packaged.owns(&own(None)));
     }
 }

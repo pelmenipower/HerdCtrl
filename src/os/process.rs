@@ -21,7 +21,6 @@ pub struct Identity {
     /// `HERDCTRL_TERMINAL_COMMAND` (Linux only).
     pub terminal_command: Option<String>,
     /// AppUserModelID of a packaged process (Windows; `None` for unpackaged processes and on Linux).
-    #[allow(dead_code)] // W1 only: T4 removes it.
     pub aumid: Option<String>,
 }
 
@@ -147,7 +146,6 @@ pub fn spawn(command: &mut Command) -> std::io::Result<Child> {
 /// Starts the packaged app `aumid` through the shell's activation manager and returns the process
 /// the shell reports (an already running app reports its existing process). Blocking (COM,
 /// out-of-process call): worker threads only. Linux: always `ErrorKind::Unsupported`.
-#[allow(dead_code)] // W1 only: T4 removes it.
 pub fn activate(aumid: &str) -> std::io::Result<Child> {
     #[cfg(windows)]
     return platform::activate(aumid).map(Child::Handle);
