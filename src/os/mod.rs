@@ -92,7 +92,7 @@ impl Backend {
                     "GNOME extension not reachable"
                 },
                 if connected {
-                    "Lets HerdCtrl see monitors and move windows on Wayland."
+                    "Lets HerdCtrl see displays and move windows on Wayland."
                 } else {
                     "Run scripts/install-gnome-extension.sh, log out and back in, then Refresh displays."
                 },
@@ -110,7 +110,7 @@ impl Backend {
         (self == Self::Gnome).then_some("Extension connected")
     }
 
-    /// Legend under the canvas while a monitor has a reserved (hatched) area.
+    /// Legend under the canvas while a display has a reserved (hatched) area.
     pub fn reserved_area_hint(self) -> &'static str {
         "Hatched areas: top bar and dock stay free"
     }
@@ -182,7 +182,7 @@ impl Backend {
         None
     }
 
-    /// Legend under the canvas while a monitor has a reserved (hatched) area.
+    /// Legend under the canvas while a display has a reserved (hatched) area.
     pub fn reserved_area_hint(self) -> &'static str {
         "Hatched areas: the taskbar stays free"
     }

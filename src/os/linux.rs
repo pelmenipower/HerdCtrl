@@ -74,7 +74,7 @@ pub fn parse_monitors(raw: &str) -> Result<Vec<Monitor>, String> {
         }
     }
     if monitors.is_empty() {
-        Err("No active X11 monitors found".into())
+        Err("No active X11 displays found".into())
     } else {
         Ok(monitors)
     }

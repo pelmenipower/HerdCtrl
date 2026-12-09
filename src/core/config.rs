@@ -12,6 +12,7 @@ pub struct Config {
     pub views: Vec<View>,
 }
 
+/// A workspace in the UI. The JSON key `views` and this type name stay for compatibility with saved layouts.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct View {
@@ -95,7 +96,7 @@ impl Config {
     pub fn validate(&self) -> Result<(), String> {
         for view in &self.views {
             if view.name.trim().is_empty() {
-                return Err("A view needs a name".into());
+                return Err("A workspace needs a name".into());
             }
             for zone in &view.zones {
                 if (!zone.terminal_command.is_empty() && zone.application.is_none())
@@ -180,6 +181,17 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unnamed_workspace_is_rejected_with_workspace_wording() {
+        let config = Config {
+            views: vec![View {
+                name: " ".into(),
+                hotkey: String::new(),
+                zones: vec![],
+            }],
+        };
+        assert_eq!(config.validate().unwrap_err(), "A workspace needs a name");
+    }
     #[test]
     fn config_roundtrip_and_invalid_bounds() {
         let mut config = Config {

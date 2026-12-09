@@ -98,7 +98,7 @@ fn worker(
                             desired.push(json!({"id":id, "accelerator":accelerator}))
                         }
                         Err(error) => {
-                            let _ = events.send(format!("View {}: {error}", id + 1));
+                            let _ = events.send(format!("Workspace {}: {error}", id + 1));
                         }
                     }
                 }
