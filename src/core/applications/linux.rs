@@ -1,5 +1,5 @@
 //! Linux application discovery from freedesktop desktop entries.
-use super::{Application, InstalledApp};
+use super::{Application, InstalledApp, Start};
 use freedesktop_desktop_entry::{DesktopEntry, Iter};
 use std::{collections::HashSet, path::PathBuf};
 
@@ -247,6 +247,7 @@ fn prepare(entry: &DesktopEntry, locales: &[String]) -> Result<InstalledApp, Str
         is_terminal,
         terminal_exec,
         new_window_argv,
+        start: Start::Spawn,
     })
 }
 
@@ -366,6 +367,7 @@ mod tests {
             is_terminal: terminal,
             terminal_exec: exec.then(|| vec!["-e".into()]),
             new_window_argv: None,
+            start: Start::Spawn,
         };
         let apps = vec![
             app("aaa.unusable", true, false),

@@ -122,7 +122,12 @@ pub fn launch(view: View, events: Sender<Report>, cancel: Arc<AtomicBool>) {
             .iter()
             .any(|zone| zone.application.is_some() || zone.run_in_terminal)
         {
-            applications::discover()
+            let packaged = view.zones.iter().any(|zone| {
+                zone.application
+                    .as_ref()
+                    .is_some_and(|app| applications::is_packaged_id(&app.id))
+            });
+            applications::discover_for_launch(packaged)
         } else {
             Vec::new()
         };

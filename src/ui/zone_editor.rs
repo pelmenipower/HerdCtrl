@@ -1,7 +1,11 @@
 //! The zone's properties inside the inspector.
 use super::icons::Icon;
 use super::theme::{self, tokens, Role};
-use crate::core::{applications::InstalledApp, config::Zone, monitor::Monitor};
+use crate::core::{
+    applications::{InstalledApp, Start},
+    config::Zone,
+    monitor::Monitor,
+};
 use eframe::egui::{self, Align, Align2, Frame, Layout, Margin, Stroke, Vec2};
 
 /// What the zone editor asks the dashboard to do besides editing the zone in place.
@@ -50,6 +54,7 @@ pub fn edit(ui: &mut egui::Ui, model: EditorModel) -> Outcome {
             .find(|app| app.application.id == selected.id)
     });
     let is_terminal = installed.is_some_and(|app| app.is_terminal);
+    let is_packaged = installed.is_some_and(|app| matches!(app.start, Start::Activate(_)));
     let missing = zone.application.is_some() && installed.is_none() && !applications_loading;
     ui.spacing_mut().item_spacing.y = tokens::SPACE[2];
 
@@ -114,6 +119,8 @@ pub fn edit(ui: &mut egui::Ui, model: EditorModel) -> Outcome {
                                     .filter(|text| !text.is_empty())
                                     .unwrap_or(if is_terminal {
                                         "Terminal"
+                                    } else if is_packaged {
+                                        "Windows app"
                                     } else {
                                         "Desktop app"
                                     }),
@@ -350,6 +357,7 @@ mod tests {
             is_terminal: terminal,
             terminal_exec: None,
             new_window_argv: None,
+            start: Start::Spawn,
         }
     }
 
@@ -471,6 +479,19 @@ mod tests {
         f.loading = true;
         let harness = harness(f);
         assert!(harness.query_by_label("Not installed").is_none());
+    }
+
+    #[test]
+    fn a_packaged_app_without_description_is_a_windows_app() {
+        let mut packaged = installed("Vendor.App_abc!App", false);
+        packaged.description = String::new();
+        packaged.start = Start::Activate("Vendor.App_abc!App".into());
+        let mut plain = installed("code", false);
+        plain.description = String::new();
+        let harness = harness(fixture(Some(("Vendor.App_abc!App", "App")), vec![packaged]));
+        assert!(harness.query_by_label("Windows app").is_some());
+        let harness = super::tests::harness(fixture(Some(("code", "Code")), vec![plain]));
+        assert!(harness.query_by_label("Desktop app").is_some());
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! `cargo test --locked render_ui_snapshots -- --ignored` and
 //! `cargo test --locked render_docs_screenshots -- --ignored`.
 use super::*;
-use crate::core::{config::Application, launcher::Outcome, monitor::Area};
+use crate::core::{applications::Start, config::Application, launcher::Outcome, monitor::Area};
 use crate::ui::icons::Icon;
 use eframe::egui::Margin;
 use egui_kittest::Harness;
@@ -53,6 +53,7 @@ fn app(id: &str, name: &str, description: &str, terminal: bool) -> InstalledApp 
         is_terminal: terminal,
         terminal_exec: terminal.then(|| vec!["--".into()]),
         new_window_argv: None,
+        start: Start::Spawn,
     }
 }
 

@@ -1,5 +1,5 @@
 //! Windows application discovery from Start menu shortcuts (`.lnk`).
-use super::{Application, InstalledApp};
+use super::{Application, InstalledApp, Start};
 use crate::os::windows::{wide, ComGuard};
 use std::{
     collections::HashSet,
@@ -24,6 +24,12 @@ const INFO_LEN: usize = 1024;
 
 /// Blocking (file system, COM on Windows): worker threads only.
 pub fn discover() -> Vec<InstalledApp> {
+    discover_with(true)
+}
+
+/// Like `discover`; `packaged == false` skips the Apps folder.
+pub fn discover_with(packaged: bool) -> Vec<InstalledApp> {
+    let _ = packaged; // W1 placeholder: T3 adds the Apps folder.
     let programs = |base: &str| {
         std::env::var_os(base)
             .filter(|value| !value.is_empty())
@@ -179,6 +185,7 @@ fn prepare(link: &Path, id: String) -> Option<InstalledApp> {
             .then(|| known_exec_arg(&shortcut.target))
             .flatten(),
         new_window_argv: None,
+        start: Start::Spawn,
     })
 }
 
@@ -272,6 +279,7 @@ fn synthetic(id: &str, name: &str, program: PathBuf, exec: &[&str]) -> Installed
         is_terminal: true,
         terminal_exec: Some(exec.iter().map(|arg| arg.to_string()).collect()),
         new_window_argv: None,
+        start: Start::Spawn,
     }
 }
 

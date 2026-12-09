@@ -304,6 +304,7 @@ fn row(ui: &mut egui::Ui, app: &InstalledApp, highlighted: bool) -> egui::Respon
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::applications::Start;
 
     #[test]
     fn loading_state_renders_and_keeps_the_picker_open() {
@@ -341,6 +342,7 @@ mod tests {
             is_terminal: true,
             terminal_exec: Some(vec!["--".into()]),
             new_window_argv: None,
+            start: Start::Spawn,
         }];
         let mut picker = AppPicker::new(0, 0);
         for events in [vec![], vec![egui::Event::Text("term".into())]] {
