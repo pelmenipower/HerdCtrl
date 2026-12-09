@@ -31,6 +31,7 @@ use windows::{
 };
 
 pub mod desktop;
+pub mod icons;
 pub mod monitors;
 pub mod process;
 pub mod registry;

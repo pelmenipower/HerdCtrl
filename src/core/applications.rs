@@ -1,9 +1,12 @@
 //! Installed desktop applications. Discovery and launch preparation run on workers.
 use super::config::Application;
+use super::icons::IconSource;
 use std::{path::PathBuf, process::Command};
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+pub(super) mod linux_icons;
 #[cfg(target_os = "linux")]
 use linux as platform;
 #[cfg(windows)]
@@ -56,6 +59,9 @@ pub struct InstalledApp {
     pub terminal_exec: Option<Vec<String>>,
     pub new_window_argv: Option<Vec<String>>,
     pub start: Start,
+    /// The icon to show in the picker and inspector; `None` keeps the letter tile.
+    #[allow(dead_code)] // W1 only: T4 removes it.
+    pub icon: Option<IconSource>,
 }
 
 impl InstalledApp {
@@ -125,6 +131,7 @@ mod tests {
             terminal_exec,
             new_window_argv: None,
             start: Start::Spawn,
+            icon: None,
         }
     }
 

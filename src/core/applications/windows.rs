@@ -197,6 +197,7 @@ fn prepare(link: &Path, id: String) -> Option<InstalledApp> {
             .flatten(),
         new_window_argv: None,
         start: Start::Spawn,
+        icon: None,
     })
 }
 
@@ -291,6 +292,7 @@ fn synthetic(id: &str, name: &str, program: PathBuf, exec: &[&str]) -> Installed
         terminal_exec: Some(exec.iter().map(|arg| arg.to_string()).collect()),
         new_window_argv: None,
         start: Start::Spawn,
+        icon: None,
     }
 }
 

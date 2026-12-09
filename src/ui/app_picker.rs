@@ -343,6 +343,7 @@ mod tests {
             terminal_exec: Some(vec!["--".into()]),
             new_window_argv: None,
             start: Start::Spawn,
+            icon: None,
         }];
         let mut picker = AppPicker::new(0, 0);
         for events in [vec![], vec![egui::Event::Text("term".into())]] {

@@ -171,6 +171,7 @@ mod tests {
             terminal_exec: None,
             new_window_argv: None,
             start,
+            icon: None,
         }
     }
 

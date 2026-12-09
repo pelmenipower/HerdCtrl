@@ -116,6 +116,7 @@ fn app(aumid: String, name: String) -> InstalledApp {
         terminal_exec: None,
         new_window_argv: None,
         start: Start::Activate(aumid),
+        icon: None,
     }
 }
 

@@ -248,6 +248,7 @@ fn prepare(entry: &DesktopEntry, locales: &[String]) -> Result<InstalledApp, Str
         terminal_exec,
         new_window_argv,
         start: Start::Spawn,
+        icon: None,
     })
 }
 
@@ -368,6 +369,7 @@ mod tests {
             terminal_exec: exec.then(|| vec!["-e".into()]),
             new_window_argv: None,
             start: Start::Spawn,
+            icon: None,
         };
         let apps = vec![
             app("aaa.unusable", true, false),

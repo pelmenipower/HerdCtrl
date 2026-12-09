@@ -54,6 +54,7 @@ fn app(id: &str, name: &str, description: &str, terminal: bool) -> InstalledApp 
         terminal_exec: terminal.then(|| vec!["--".into()]),
         new_window_argv: None,
         start: Start::Spawn,
+        icon: None,
     }
 }
 

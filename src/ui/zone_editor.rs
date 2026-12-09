@@ -358,6 +358,7 @@ mod tests {
             terminal_exec: None,
             new_window_argv: None,
             start: Start::Spawn,
+            icon: None,
         }
     }
 
