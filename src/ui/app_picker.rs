@@ -1,6 +1,7 @@
-use super::theme::{self, caps};
+use super::icons::Icon;
+use super::theme::{self, caps, text, tokens, Role};
 use crate::core::{applications::InstalledApp, config::Application};
-use eframe::egui::{self, Align2, FontId, Margin, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Align2, Margin, Sense, Stroke, Vec2};
 
 pub struct AppPicker {
     pub view: usize,
@@ -46,9 +47,11 @@ impl AppPicker {
         };
         let modal = egui::Modal::new(egui::Id::new("choose-application"))
             .frame(
-                egui::Frame::popup(&ctx.style())
+                egui::Frame::NONE
+                    .fill(p.bg_surface)
+                    .stroke(Stroke::new(1.0_f32, p.border_strong))
                     .inner_margin(Margin::ZERO)
-                    .corner_radius(10),
+                    .corner_radius(tokens::RADIUS_PANEL),
             )
             .show(ctx, |ui| {
                 ui.set_width(560.0);
@@ -57,15 +60,19 @@ impl AppPicker {
                     .inner_margin(Margin::symmetric(14, 10))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            theme::search_icon(ui, p.muted);
+                            Icon::Search.ui(ui, 16.0, p.text_muted);
                             let search = ui.add(
                                 egui::TextEdit::singleline(&mut self.query)
                                     .frame(false)
-                                    .font(FontId::proportional(15.0))
-                                    .desired_width(ui.available_width() - 48.0)
-                                    .hint_text("Search applications"),
+                                    .font(Role::Body.font())
+                                    .text_color(p.text_primary)
+                                    .desired_width(ui.available_width() - 56.0)
+                                    .hint_text(
+                                        text(Role::Body, "Search applications")
+                                            .color(p.text_muted),
+                                    ),
                             );
-                            theme::kbd(ui, "Esc");
+                            theme::hotkey_chip(ui, &["Esc".to_string()]);
                             search
                         })
                         .inner
@@ -131,19 +138,23 @@ impl AppPicker {
                                 if loading {
                                     ui.horizontal(|ui| {
                                         ui.spinner();
-                                        ui.label("Finding your applications…");
+                                        ui.label(
+                                            text(Role::Body, "Finding your applications…")
+                                                .color(p.text_primary),
+                                        );
                                     });
                                 } else if filtered.is_empty() {
                                     ui.label(
-                                        RichText::new(
+                                        text(
+                                            Role::Body,
                                             "No applications found. Try another search or refresh the list.",
                                         )
-                                        .color(p.muted),
+                                        .color(p.text_muted),
                                     );
                                 }
                                 for (index, app) in filtered.iter().enumerate() {
                                     if index == 0 && used_count > 0 {
-                                        section(ui, "In your views");
+                                        section(ui, "In your workspaces");
                                     }
                                     if index == used_count {
                                         section(
@@ -174,15 +185,18 @@ impl AppPicker {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 6.0;
-                            theme::kbd(ui, "↑↓");
-                            ui.label(RichText::new("move").size(12.0).color(p.muted));
-                            theme::kbd(ui, "Enter");
-                            ui.label(RichText::new("choose").size(12.0).color(p.muted));
+                            theme::hotkey_chip(ui, &["↑↓".to_string()]);
+                            ui.label(text(Role::Mono, "move").color(p.text_muted));
+                            theme::hotkey_chip(ui, &["Enter".to_string()]);
+                            ui.label(text(Role::Mono, "choose").color(p.text_muted));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                choice.custom = theme::ghost(ui, "Custom command…").clicked();
-                                choice.refresh = ui
-                                    .add_enabled(!loading, egui::Button::new("Refresh").frame(false))
-                                    .clicked();
+                                choice.custom =
+                                    theme::ghost_button(ui, None, "Custom command…").clicked();
+                                ui.add_enabled_ui(!loading, |ui| {
+                                    choice.refresh =
+                                        theme::ghost_button(ui, Some(Icon::Refresh), "Refresh")
+                                            .clicked();
+                                });
                             });
                         });
                     });
@@ -206,13 +220,15 @@ fn row(ui: &mut egui::Ui, app: &InstalledApp, highlighted: bool) -> egui::Respon
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
     if highlighted {
-        ui.painter().rect_filled(rect, 6.0, p.accent_soft);
+        ui.painter()
+            .rect_filled(rect, tokens::RADIUS_CONTROL, p.accent_soft);
     }
     let tile = egui::Rect::from_center_size(
         egui::pos2(rect.left() + 24.0, rect.center().y),
         Vec2::splat(30.0),
     );
-    ui.painter().rect_filled(tile, 7.0, p.accent_soft);
+    ui.painter()
+        .rect_filled(tile, tokens::RADIUS_CONTROL, p.accent_soft);
     let glyph = if app.is_terminal {
         ">_".to_string()
     } else {
@@ -226,28 +242,28 @@ fn row(ui: &mut egui::Ui, app: &InstalledApp, highlighted: bool) -> egui::Respon
         tile.center(),
         Align2::CENTER_CENTER,
         glyph,
-        FontId::new(13.0, theme::strong_family()),
+        Role::Strong.font(),
         p.accent,
     );
     let mut right = rect.right() - 8.0;
     if app.is_terminal {
         let tag =
             ui.painter()
-                .layout_no_wrap("Terminal".into(), FontId::proportional(11.0), p.muted);
+                .layout_no_wrap("Terminal".into(), Role::Caption.font(), p.text_muted);
         let tag_rect = egui::Rect::from_min_size(
             egui::pos2(right - tag.size().x - 12.0, rect.center().y - 10.0),
             Vec2::new(tag.size().x + 12.0, 20.0),
         );
         ui.painter().rect_stroke(
             tag_rect,
-            4.0,
-            Stroke::new(1.0_f32, p.border),
+            tokens::RADIUS_ZONE,
+            Stroke::new(1.0_f32, p.border_subtle),
             egui::StrokeKind::Inside,
         );
         ui.painter().galley(
             tag_rect.min + Vec2::new(6.0, (20.0 - tag.size().y) / 2.0),
             tag,
-            p.muted,
+            p.text_muted,
         );
         right = tag_rect.left() - 8.0;
     }
@@ -265,21 +281,21 @@ fn row(ui: &mut egui::Ui, app: &InstalledApp, highlighted: bool) -> egui::Respon
         egui::pos2(tile.right() + 12.0, name_y),
         Align2::LEFT_TOP,
         &app.application.name,
-        FontId::new(13.0, theme::strong_family()),
-        p.text,
+        Role::Strong.font(),
+        p.text_primary,
     );
     if !app.description.is_empty() {
         let mut job = egui::text::LayoutJob::simple_singleline(
             app.description.clone(),
-            FontId::proportional(12.0),
-            p.muted,
+            Role::Body.font(),
+            p.text_muted,
         );
         job.wrap = egui::text::TextWrapping::truncate_at_width(width);
         let galley = ui.fonts(|fonts| fonts.layout_job(job));
         clip.galley(
             egui::pos2(tile.right() + 12.0, rect.top() + 24.0),
             galley,
-            p.muted,
+            p.text_muted,
         );
     }
     response
@@ -288,6 +304,26 @@ fn row(ui: &mut egui::Ui, app: &InstalledApp, highlighted: bool) -> egui::Respon
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loading_state_renders_and_keeps_the_picker_open() {
+        let context = egui::Context::default();
+        theme::install(&context);
+        let mut picker = AppPicker::new(0, 0);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1100.0, 740.0),
+            )),
+            ..Default::default()
+        };
+        let mut choice = None;
+        let _ = context.run(input, |ctx| {
+            choice = Some(picker.show(ctx, &[], true, &["x".into()]));
+        });
+        let choice = choice.unwrap();
+        assert!(!choice.close && choice.selected.is_none() && !choice.refresh);
+    }
 
     #[test]
     fn search_and_enter_select_the_application() {

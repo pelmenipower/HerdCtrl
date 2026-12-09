@@ -1,11 +1,12 @@
 //! Short-lived native label windows, placed only through the selected OS backend.
 //! A single helper process creates one viewport at a time so each compositor
 //! handle can be associated with a monitor without matching unrelated titles.
+use super::theme::{text, Role};
 use crate::{
     core::monitor::{sort_for_display, Monitor},
     os::Backend,
 };
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, RichText};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -90,7 +91,7 @@ impl Identification {
             Ok(event) => event,
             Err(mpsc::TryRecvError::Empty) => return None,
             Err(mpsc::TryRecvError::Disconnected) => {
-                Event::Finished(Err("Monitor identification ended unexpectedly".into()))
+                Event::Finished(Err("Display identification ended unexpectedly".into()))
             }
         };
         if matches!(event, Event::Finished(_)) {
@@ -128,7 +129,7 @@ fn session(
     events: &mpsc::Sender<Event>,
 ) -> Result<(), String> {
     if monitors.is_empty() || monitors.len() > 32 {
-        return Err("Identify requires between 1 and 32 connected monitors".into());
+        return Err("Identify requires between 1 and 32 connected displays".into());
     }
     let mut current = backend.monitors()?;
     sort_for_display(&mut current);
@@ -167,7 +168,7 @@ fn session(
                 .map_err(|error| error.to_string())?
                 .is_some()
             {
-                return Err("Monitor label window could not start".into());
+                return Err("Display label window could not start".into());
             }
             let windows: Vec<_> = backend
                 .windows()?
@@ -181,7 +182,7 @@ fn session(
                 break window;
             }
             if Instant::now() >= deadline {
-                return Err("Monitor label window did not appear in time".into());
+                return Err("Display label window did not appear in time".into());
             }
             thread::sleep(Duration::from_millis(50));
         };
@@ -206,7 +207,7 @@ fn session(
                 .0
                 .stdin
                 .as_mut()
-                .ok_or("Monitor label channel closed")?
+                .ok_or("Display label channel closed")?
                 .write_all(b"N")
                 .map_err(|error| error.to_string())?;
         }
@@ -215,7 +216,7 @@ fn session(
         .0
         .stdin
         .as_mut()
-        .ok_or("Monitor label channel closed")?
+        .ok_or("Display label channel closed")?
         .write_all(b"S")
         .map_err(|error| error.to_string())?;
     let _ = events.send(Event::Shown(placed));
@@ -228,11 +229,11 @@ fn session(
             return if status.success() {
                 Ok(())
             } else {
-                Err("Monitor labels closed unexpectedly".into())
+                Err("Display labels closed unexpectedly".into())
             };
         }
         if Instant::now() >= deadline {
-            return Err("Monitor labels timed out while closing".into());
+            return Err("Display labels timed out while closing".into());
         }
         thread::sleep(Duration::from_millis(50));
     }
@@ -374,11 +375,12 @@ fn render(ctx: &egui::Context, label: &Label, state: &Arc<Mutex<State>>) {
     }
     let shown = state.shown.is_some();
     drop(state);
+    let p = super::theme::dark();
     let frame = if shown {
         egui::Frame::NONE
-            .fill(Color32::from_rgb(14, 36, 35))
-            .stroke(egui::Stroke::new(2.0_f32, Color32::from_rgb(103, 221, 177)))
-            .corner_radius(12.0)
+            .fill(p.bg_base)
+            .stroke(egui::Stroke::new(2.0_f32, p.accent))
+            .corner_radius(super::theme::tokens::RADIUS_PANEL)
             .inner_margin(12.0)
     } else {
         egui::Frame::NONE
@@ -388,21 +390,16 @@ fn render(ctx: &egui::Context, label: &Label, state: &Arc<Mutex<State>>) {
             return;
         }
         ui.vertical_centered(|ui| {
-            let font = (ui.available_height() * 0.5).min(72.0);
+            let mut font = Role::Heading.font();
+            font.size = (ui.available_height() * 0.5).min(72.0);
             ui.label(
                 RichText::new(label.number.to_string())
-                    .size(font)
-                    .strong()
-                    .color(Color32::WHITE),
+                    .font(font)
+                    .color(p.accent),
             );
+            ui.label(text(Role::Body, &label.name).color(p.text_primary));
             ui.label(
-                RichText::new(&label.name)
-                    .size(18.0)
-                    .color(Color32::from_rgb(166, 235, 210)),
-            );
-            ui.label(
-                RichText::new(format!("{} × {}", label.width, label.height))
-                    .color(Color32::LIGHT_GRAY),
+                text(Role::Mono, format!("{} × {}", label.width, label.height)).color(p.text_muted),
             );
         });
     });
@@ -451,7 +448,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(1, "DP-top"), (2, "DP-left"), (3, "DP-right")]
         );
-        assert_eq!(monitors[1].display_name(1), "Monitor 2 · DP-left");
+        assert_eq!(monitors[1].display_name(1), "Display 2 · DP-left");
         assert_eq!(
             (labels[0].x, labels[0].y, labels[0].width),
             (0, -1200, 1920)
