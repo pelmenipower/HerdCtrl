@@ -1,5 +1,6 @@
 //! Packaged (MSIX and Microsoft Store) apps from `shell:AppsFolder`.
 use super::super::{Application, InstalledApp, Start};
+use crate::core::icons::IconSource;
 use crate::os::windows::{process::is_aumid, ComGuard};
 use std::{collections::HashSet, path::PathBuf};
 use windows::{
@@ -103,6 +104,7 @@ fn hosts_foreign_windows(aumid: &str) -> bool {
 
 /// The picker entry of a packaged app.
 fn app(aumid: String, name: String) -> InstalledApp {
+    let icon = Some(IconSource::Shell(format!(r"shell:AppsFolder\{aumid}")));
     InstalledApp {
         application: Application {
             id: aumid.clone(),
@@ -116,7 +118,7 @@ fn app(aumid: String, name: String) -> InstalledApp {
         terminal_exec: None,
         new_window_argv: None,
         start: Start::Activate(aumid),
-        icon: None,
+        icon,
     }
 }
 
@@ -178,6 +180,10 @@ mod tests {
         assert!(app.directory.is_none() && app.desktop_file.as_os_str().is_empty());
         assert!(!app.is_terminal && app.terminal_exec.is_none() && app.new_window_argv.is_none());
         assert_eq!(app.start, Start::Activate(aumid.into()));
+        assert_eq!(
+            app.icon,
+            Some(IconSource::Shell(format!(r"shell:AppsFolder\{aumid}")))
+        );
     }
 
     #[test]

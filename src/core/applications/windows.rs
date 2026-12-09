@@ -2,6 +2,7 @@
 mod apps_folder;
 
 use super::{Application, InstalledApp, Start};
+use crate::core::icons::IconSource;
 use crate::os::windows::{wide, ComGuard};
 use std::{
     collections::HashSet,
@@ -197,7 +198,7 @@ fn prepare(link: &Path, id: String) -> Option<InstalledApp> {
             .flatten(),
         new_window_argv: None,
         start: Start::Spawn,
-        icon: None,
+        icon: Some(IconSource::Shell(link.to_string_lossy().into_owned())),
     })
 }
 
@@ -551,6 +552,21 @@ mod tests {
         let command = conhost.terminal_command("echo a;b").unwrap();
         let args: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();
         assert_eq!(args, [r#"cmd.exe /D /S /C "echo a;b""#]);
+        assert_eq!(conhost.icon, None);
+    }
+
+    #[test]
+    fn links_carry_their_shell_icon() {
+        let _com = ComGuard::new();
+        let dir = Dir::new("icon");
+        let link = dir.0.join("Demo.lnk");
+        make_link(&link, &exe(), "", "", "");
+        let apps = discover_in(std::slice::from_ref(&dir.0));
+        let path = link.to_string_lossy().into_owned();
+        assert_eq!(apps[0].icon, Some(IconSource::Shell(path.clone())));
+        let icon = crate::os::windows::icons::shell_icon(&path, 48).unwrap();
+        assert!((1..=256).contains(&icon.width()) && (1..=256).contains(&icon.height()));
+        assert!(icon.rgba().as_chunks::<4>().0.iter().any(|p| p[3] > 0));
     }
 
     #[test]
