@@ -4,9 +4,9 @@
 use super::icons::Icon;
 use eframe::egui::{
     self, epaint::Shadow, Align, Color32, CornerRadius, FontData, FontDefinitions, FontFamily,
-    FontId, Frame, Layout, Margin, Painter, Pos2, Rect, Response, RichText, Sense, Stroke,
-    StrokeKind, TextStyle, TextWrapMode, Theme, Ui, UiBuilder, Vec2, Visuals, WidgetInfo,
-    WidgetText, WidgetType,
+    FontId, Layout, Margin, Painter, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind,
+    TextStyle, TextWrapMode, Theme, Ui, UiBuilder, Vec2, Visuals, WidgetInfo, WidgetText,
+    WidgetType,
 };
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Arc};
@@ -760,14 +760,23 @@ pub fn hotkey_chip(ui: &mut Ui, parts: &[String]) -> Response {
         return ui.allocate_response(Vec2::ZERO, Sense::hover());
     }
     let p = palette(ui.ctx());
-    Frame::NONE
-        .stroke(Stroke::new(1.0_f32, p.border_subtle))
-        .corner_radius(3)
-        .inner_margin(Margin::symmetric(6, 2))
-        .show(ui, |ui| {
-            ui.label(text(Role::Mono, parts.join(" ")).color(p.text_muted));
-        })
-        .response
+    // Sized from the text alone, so a justified parent layout cannot stretch the chip.
+    let galley = ui
+        .painter()
+        .layout_no_wrap(parts.join(" "), Role::Mono.font(), p.text_muted);
+    let size = galley.size() + Vec2::new(12.0, 4.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let label = galley.text().to_owned();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label));
+    ui.painter().rect_stroke(
+        rect,
+        3.0,
+        Stroke::new(1.0_f32, p.border_subtle),
+        StrokeKind::Inside,
+    );
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, p.text_muted);
+    response
 }
 
 /// A 7 px status dot.

@@ -2,7 +2,7 @@
 
 The images in this folder are rendered from the real editor code (`Dashboard::ui`) with `egui_kittest` and a wgpu adapter. The test sets fixed sample data: four displays (one with a reserved top bar and dock), two workspaces, six applications and a fixed autostart state. No live desktop is captured, so the images contain no personal windows, paths or layouts. All images are 1280 × 800 pixels, the editor's size on a typical laptop screen.
 
-Last generated on 2026-11-10 from branch `feature/initial-app` (HerdCtrl 0.1.0, unreleased).
+Last generated on 2026-12-09 from branch `feature/design-v1` on Windows 11 (DX12).
 
 | File | State | Theme |
 |---|---|---|
