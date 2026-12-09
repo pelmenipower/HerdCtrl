@@ -1322,18 +1322,7 @@ impl Dashboard {
                     .as_ref()
                     .filter(|run| run.view == self.selected_view)
                 {
-                    self.canvas.status = (0..run.states.len())
-                        .map(|index| {
-                            run.state(index).map(|state| {
-                                let tone = if matches!(state, ZoneState::Failed(_)) {
-                                    Tone::Danger
-                                } else {
-                                    Tone::Muted
-                                };
-                                (launch_run::describe(state), tone)
-                            })
-                        })
-                        .collect();
+                    self.canvas.status = run.states.clone();
                 } else {
                     self.canvas.status.clear();
                 }
