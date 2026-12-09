@@ -370,3 +370,13 @@ Branch `feature/design-v1`, Windows 11 Enterprise 10.0.26100, Rust stable 1.100.
 - UI snapshots (`render_ui_snapshots`, DX12): 32 images (edit, launching, failed, aborted, picker, recording, first-run, update, empty workspace, palette open, log open, displays, settings, overlay at 960 × 600, icon sheet, focused zone; dark and light) and the gallery (`render_docs_screenshots`, 7 images) checked by eye after the fix wave. The gallery in `docs/images` is not replaced: it is rendered on Linux (run-app rule), so it still shows the old interface until it is re-rendered there. Found and fixed by looking: soft fills drawn about 42 % strong (premultiplied in linear space), inspector fields and map captions running over their panels at 960 px, the map painting over the launch sequence, and the `Ctrl S` chip stretched to the header height.
 
 Not yet verified: the editor on Linux (X11 and GNOME/Wayland) by eye, the light theme on a real desktop, reduced motion read from the GNOME settings portal and from Windows client-area animations on a real desktop, keyboard and screen-reader use on a real desktop, and the GNOME extension text "Workspace n" (takes effect after reinstalling the extension and logging in again).
+
+## Store apps on Windows — 2026-12-09
+
+Branch `feature/windows-store-apps`, Windows 11 Enterprise 10.0.26100 (German interface), Rust stable 1.100.1 MSVC. Linux code was compiled with `cargo clippy --all-targets --target x86_64-unknown-linux-gnu`; Linux tests run in CI.
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` (Windows and Linux target) clean; `cargo test --locked`: 321 passed, 11 ignored. No test starts a program or activates an app; `activate` rejects anything that is not an AUMID before any COM call.
+- Apps folder enumeration, read only (`cargo test --release --locked windows_real_apps_folder_lists_packaged_apps -- --ignored --nocapture`, three runs in one process): 24 packaged apps in 459 / 532 / 413 ms (debug profile: 1,772 / 1,279 / 1,705 ms). Because this is above 300 ms, the launcher reads the Apps folder only when a zone holds a packaged app (`is_packaged_id`); the editor reads it on the discovery worker.
+- `Cargo.lock` unchanged; two `windows` crate features added (`Win32_UI_Shell_PropertiesSystem`, `Win32_Storage_Packaging_Appx`).
+
+Not yet verified: starting and placing a Store app on a real desktop. `scripts/check-windows.ps1 -StoreProbe -ConfirmRealWindows` (isolated configuration; opens Notepad and Calculator) covers Notepad closed, Notepad already open, and Calculator (window drawn by `ApplicationFrameHost`) as a measurement. It opens real windows and runs only when the user starts it.

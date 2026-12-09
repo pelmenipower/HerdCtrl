@@ -86,7 +86,7 @@ Upon triggering a Workspace:
 ### 4.8 Windows support (user-approved scope extension)
 
 * Windows 10/11 (x86_64) is a supported desktop with the same editor, launcher, tray, hotkeys, autostart, update check and installer as Linux. Window control uses the Win32 API: windows are listed by process ID, the process ID is verified before every move, invisible DWM frame borders are compensated, maximized windows are restored first, and the process runs per-monitor DPI aware v2 so zones map to physical pixels on mixed-DPI setups.
-* Monitors come from `EnumDisplayMonitors` (device name `DISPLAYn`, work area, effective DPI as scale). Applications come from Start menu shortcuts; Microsoft Store (MSIX) apps are not listed yet. Windows of elevated processes cannot be moved from a non-elevated HerdCtrl.
+* Monitors come from `EnumDisplayMonitors` (device name `DISPLAYn`, work area, effective DPI as scale). Applications come from Start menu shortcuts and from the Apps folder (packaged/Store apps, identified by their AppUserModelID). Packaged apps start through the shell's activation manager; the process ID it returns is the root for window matching (only that process, never its earlier children), and running packaged processes are recognised by their AppUserModelID (user-approved extension, 2026-12-09). Windows Terminal packages are not listed: one Windows Terminal process hosts every console window, so its windows cannot be matched safely. Windows of elevated processes cannot be moved from a non-elevated HerdCtrl.
 * Configuration lives in `%LOCALAPPDATA%\herdctrl\layouts.json`; `XDG_CONFIG_HOME` overrides it on every platform. Start at login is a `HKCU\…\Run` value. The tray stops on a named event instead of SIGTERM, so `install.ps1` can restart it.
 * `install.ps1` installs per user into `%LOCALAPPDATA%\Programs\HerdCtrl`, verifies every download against `SHA256SUMS`, adds a Start menu shortcut and the user PATH, and updates, checks and uninstalls like `install.sh`. Releases ship one `SHA256SUMS` covering the Linux and Windows assets.
 
@@ -136,7 +136,7 @@ herdctrl/
         ├── mod.rs        # Platform abstraction layer
         ├── linux.rs      # Ubuntu / X11 window positioning & wmctrl integration
         ├── gnome.rs      # GNOME 50 / Wayland bridge to the Shell extension
-        └── windows/      # Win32 monitors, window placement, processes, registry
+        └── windows/      # Win32 monitors, window placement, processes, app activation, registry
 ```
 
 ---

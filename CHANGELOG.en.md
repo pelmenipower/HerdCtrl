@@ -22,11 +22,12 @@ All notable changes to HerdCtrl. Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md).
 
 ### Windows
 
+- New: Microsoft Store apps such as Notepad, Calculator or Paint appear in the application picker. HerdCtrl starts them through Windows, places the window of the process Windows reports, and recognises a Store app that is already running so its window is reused. Layouts store the Windows app ID (AUMID); existing layouts stay valid. Limits: Windows Terminal from the Store is not listed, Store apps cannot run a program in a terminal, Windows brings the app to the foreground when it starts, and placement of Calculator and Settings is not yet confirmed.
 - New: HerdCtrl runs on Windows 10 and 11 (x86_64): editor, tray, global hotkeys, launching and placing windows by process ID. The hotkey key is called **Win**; `Ctrl+Alt+…` is recommended because Windows reserves many Win combinations, and the tray reports taken combinations.
 - New: per-user installer `install.ps1` (one `irm | iex` command, no administrator rights) with `-Check`, `-Version`, `-Archive`, `-Reinstall`, `-Uninstall` and `-Purge`, and `herdctrl-update.ps1`, also reachable from the tray menu. It installs to `%LOCALAPPDATA%\Programs\HerdCtrl`, adds a Start menu entry and the user `PATH`, and verifies downloads against `SHA256SUMS`. The executable is not code-signed, so SmartScreen may warn.
 - New: layouts live in `%LOCALAPPDATA%\herdctrl\layouts.json` (`XDG_CONFIG_HOME` takes precedence); **Start at login** uses the `HKCU\...\Run` registry key, which Windows lists under *Settings › Apps › Startup*.
 - New: terminal zones use a classic console (`conhost.exe`) by default, or Alacritty, WezTerm, mintty or ConEmu when installed. Windows Terminal windows are not moved, and on Windows 11 neither are windows of Command Prompt and PowerShell, which open in the Windows Terminal process; use HerdCtrl's default terminal or set the terminal to Windows Console Host in the Windows settings.
-- Known limits: Microsoft Store apps are missing from the application picker (use **Custom command**); windows of programs running as administrator cannot be moved; windows on other virtual desktops and running terminal windows with a script are not reused.
+- Known limits: windows of programs running as administrator cannot be moved; windows on other virtual desktops and running terminal windows with a script are not reused.
 
 ### Installation and updates
 

@@ -221,9 +221,9 @@ Downloads are verified against `SHA256SUMS` before anything is installed, and ag
 
 ### Limitations on Windows
 
-- Microsoft Store apps (MSIX, for example Notepad, Calculator and Windows Terminal on Windows 11) do not appear in the application picker. Use **Custom command** instead.
-- HerdCtrl cannot move windows of programs that run as administrator. Do not start HerdCtrl itself as administrator.
+- **Microsoft Store apps** (for example Notepad, called *Editor* on a German system, Calculator or Paint) appear in the application picker under their Start menu name. HerdCtrl starts them through Windows and places the window of the process that Windows reports. An app that is already open is reused like any other app. Windows brings a Store app to the front when it starts. Store apps cannot run a program in a terminal (**Program in terminal**). Placement of apps whose window is drawn by Windows itself (Calculator, Settings) is not yet confirmed on a real desktop. Windows Terminal from the Microsoft Store is not listed, for the reasons under **Command Prompt, PowerShell and Windows Terminal** below. **Abort** cannot interrupt an activation that Windows is already carrying out; the app still opens, but HerdCtrl starts and moves nothing more. A Store app that is minimised or whose window Windows draws itself may be reported with the wrong process, so it is not reused and the zone reports *No new … window appeared*.
 - **Command Prompt, PowerShell and Windows Terminal:** on Windows 11, Windows Terminal is the default terminal, and a console program that needs a new console window (`cmd.exe`, PowerShell) is handed to the running Windows Terminal process. Choose **Command Prompt**, **Windows PowerShell** or **Windows Terminal** as a zone's terminal or application, and the window opens, but it belongs to that process rather than to HerdCtrl, so HerdCtrl does not place it and reports *No new … window appeared* after 5 s. Use HerdCtrl's default terminal or another emulator instead, or set *Settings › Privacy & security › For developers › Terminal* to **Windows Console Host**.
+- HerdCtrl cannot move windows of programs that run as administrator. Do not start HerdCtrl itself as administrator.
 - Windows on other virtual desktops are not reused.
 - Running terminal windows with a script are not reused.
 
@@ -451,10 +451,10 @@ When a launch is started from the tray, successful placements stay quiet, and er
 
 ### How windows are found
 
-1. HerdCtrl first looks for an **open window** of the zone's application. It identifies apps by their own executable or desktop-entry process identity, never by window title. Shared interpreters such as `python` alone do not identify an app.
+1. HerdCtrl first looks for an **open window** of the zone's application. It identifies apps by their own executable or desktop-entry process identity, and Microsoft Store apps by their app ID (AUMID), never by window title. Shared interpreters such as `python` alone do not identify an app.
 2. If several matching windows exist, it takes the lowest stable window ID that no other zone of this workspace has taken. Repeated launches therefore reuse the same windows.
-3. If there is no free window, it starts the app and waits for a new window of that process or its children. Windows delegated to an already running process of the same app also count.
-4. Apps that are already running are started through their desktop entry's **new-window action** when they have one. An app without that action usually only focuses its window; that zone then reports that no second window opened.
+3. If there is no free window, it starts the app and waits for a new window of that process or its children. For a Microsoft Store app only the process that Windows reports counts, not its earlier child processes. Windows delegated to an already running process of the same app also count.
+4. Apps that are already running are started through their desktop entry's **new-window action** when they have one. An app without that action usually only focuses its window; that zone then reports that no second window opened. A Microsoft Store app that is already running is activated again and its open window is reused; if no second window appears, the zone reports *{name} is already running and offers no way to open a second window, so none opened. Open another window manually, then launch the workspace again.*
 5. Before moving, the window's PID is checked again, so unrelated windows are never moved.
 
 ### Timing

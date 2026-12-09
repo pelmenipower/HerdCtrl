@@ -37,7 +37,7 @@ It is written in Rust with `egui`, has no Electron or Node.js runtime, and keeps
 - **Respects panels and docks:** on GNOME, zones fill each monitor's work area, so the top bar and a fixed dock stay visible.
 - **Multi-monitor aware:** negative offsets, mixed resolutions and scaling. **Identify displays** shows the matching number on every screen.
 - **One-command install and updates:** `install.sh` and `herdctrl-update` install per user, verify checksums, and the tray and editor tell you when a new release is out.
-- **Windows 10 and 11:** the same editor, tray and hotkeys run natively on Windows, installed per user with `install.ps1` and no administrator rights.
+- **Windows 10 and 11:** the same editor, tray and hotkeys run natively on Windows, installed per user with `install.ps1` and no administrator rights. Microsoft Store apps such as Notepad can be chosen like any other app.
 - **Dark, light or system appearance:** the system setting is read from the XDG settings portal on Linux and the Windows app theme setting on Windows. IBM Plex Sans Condensed and IBM Plex Mono are embedded, and the interface honours the system's reduced-motion setting.
 
 ## Screenshots
