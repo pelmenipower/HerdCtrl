@@ -383,3 +383,32 @@ fn every_sequence_row_is_reachable_with_many_zones() {
     harness.run_steps(3);
     assert_eq!(harness.state().selected_zone, Some(11));
 }
+
+fn zen_batch() -> Vec<(String, AppIcon)> {
+    let icon = AppIcon::new(2, 2, vec![255; 16]).unwrap();
+    vec![("zen".to_string(), icon)]
+}
+
+#[test]
+fn icons_from_the_worker_become_textures() {
+    let mut start = dashboard(PathBuf::new());
+    let (tx, rx) = mpsc::channel();
+    tx.send(zen_batch()).unwrap();
+    start.icons_rx = rx;
+    let harness = harness(start, Theme::Dark);
+    assert_eq!(harness.state().icon_textures["zen"].size(), [2, 2]);
+}
+
+#[test]
+fn refresh_drops_textures_and_stops_the_old_worker() {
+    let mut start = dashboard(PathBuf::new());
+    let (old, rx) = mpsc::channel();
+    old.send(zen_batch()).unwrap();
+    start.icons_rx = rx;
+    let mut harness = harness(start, Theme::Dark);
+    assert!(harness.state().icon_textures.contains_key("zen"));
+    let new = harness.state_mut().reset_icons();
+    assert!(harness.state().icon_textures.is_empty());
+    assert!(old.send(zen_batch()).is_err());
+    assert!(new.send(zen_batch()).is_ok());
+}

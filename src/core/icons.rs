@@ -1,5 +1,4 @@
 //! Application icons as plain RGBA. Loading runs on workers; the UI turns them into textures.
-#![allow(dead_code)] // W1 only: T4 removes it.
 use super::applications::InstalledApp;
 
 /// Largest side accepted from any source, in pixels.

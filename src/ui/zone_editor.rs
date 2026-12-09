@@ -1,4 +1,5 @@
 //! The zone's properties inside the inspector.
+use super::app_tile::{app_tile, Fallback};
 use super::icons::Icon;
 use super::theme::{self, tokens, Role};
 use crate::core::{
@@ -6,7 +7,8 @@ use crate::core::{
     config::Zone,
     monitor::Monitor,
 };
-use eframe::egui::{self, Align, Align2, Frame, Layout, Margin, Stroke, Vec2};
+use eframe::egui::{self, Align, Frame, Layout, Margin, Stroke, Vec2};
+use std::collections::HashMap;
 
 /// What the zone editor asks the dashboard to do besides editing the zone in place.
 #[derive(Default)]
@@ -31,6 +33,8 @@ pub struct EditorModel<'a> {
     pub focus_display: bool,
     /// The inspector is an overlay: show the close button.
     pub overlay: bool,
+    /// Icon textures by application id.
+    pub icons: &'a HashMap<String, egui::TextureHandle>,
 }
 
 /// Shows the properties of the zone in `model`.
@@ -45,6 +49,7 @@ pub fn edit(ui: &mut egui::Ui, model: EditorModel) -> Outcome {
         open_advanced,
         focus_display,
         overlay,
+        icons,
     } = model;
     let p = theme::palette(ui.ctx());
     let mut outcome = Outcome::default();
@@ -87,22 +92,14 @@ pub fn edit(ui: &mut egui::Ui, model: EditorModel) -> Outcome {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 let (tile, _) = ui.allocate_exact_size(Vec2::splat(34.0), egui::Sense::hover());
-                ui.painter()
-                    .rect_filled(tile, tokens::RADIUS_CONTROL, p.accent_soft);
-                let glyph = if is_terminal {
-                    ">_".to_string()
-                } else {
-                    zone.application
-                        .as_ref()
-                        .and_then(|app| app.name.chars().next())
-                        .map_or("?".into(), |c| c.to_uppercase().to_string())
-                };
-                ui.painter().text(
-                    tile.center(),
-                    Align2::CENTER_CENTER,
-                    glyph,
-                    Role::Strong.font(),
-                    p.accent,
+                app_tile(
+                    ui.painter(),
+                    tile,
+                    installed.and_then(|app| icons.get(&app.application.id)),
+                    Fallback::of(
+                        zone.application.as_ref().map(|app| app.name.as_str()),
+                        is_terminal,
+                    ),
                 );
                 let text_width = (ui.available_width() - 76.0).max(40.0);
                 ui.allocate_ui(Vec2::new(text_width, 36.0), |ui| {
@@ -323,6 +320,7 @@ mod tests {
         applications: Vec<InstalledApp>,
         loading: bool,
         overlay: bool,
+        icons: HashMap<String, egui::TextureHandle>,
         outcome: Outcome,
     }
 
@@ -386,6 +384,7 @@ mod tests {
                                 open_advanced: false,
                                 focus_display: false,
                                 overlay: f.overlay,
+                                icons: &f.icons,
                             },
                         );
                         f.outcome.changed |= outcome.changed;
@@ -407,6 +406,7 @@ mod tests {
             applications: apps,
             loading: false,
             overlay: false,
+            icons: HashMap::new(),
             outcome: Outcome::default(),
         }
     }

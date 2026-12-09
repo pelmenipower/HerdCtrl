@@ -60,7 +60,6 @@ pub struct InstalledApp {
     pub new_window_argv: Option<Vec<String>>,
     pub start: Start,
     /// The icon to show in the picker and inspector; `None` keeps the letter tile.
-    #[allow(dead_code)] // W1 only: T4 removes it.
     pub icon: Option<IconSource>,
 }
 

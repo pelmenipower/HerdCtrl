@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod app_picker;
+pub mod app_tile;
 pub mod canvas;
 pub mod command_palette;
 pub mod dashboard;

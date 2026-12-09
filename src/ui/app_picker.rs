@@ -1,7 +1,9 @@
+use super::app_tile::{app_tile, Fallback};
 use super::icons::Icon;
 use super::theme::{self, text, tokens, Role};
 use crate::core::{applications::InstalledApp, config::Application};
 use eframe::egui::{self, Align2, Margin, Sense, Stroke, Vec2};
+use std::collections::HashMap;
 
 pub struct AppPicker {
     pub view: usize,
@@ -31,12 +33,14 @@ impl AppPicker {
     }
 
     /// `used` lists application ids already chosen in any view; they are offered first.
+    /// `icons` holds the icon textures by application id.
     pub fn show(
         &mut self,
         ctx: &egui::Context,
         apps: &[InstalledApp],
         loading: bool,
         used: &[String],
+        icons: &HashMap<String, egui::TextureHandle>,
     ) -> Choice {
         let p = theme::palette(ctx);
         let mut choice = Choice {
@@ -166,7 +170,12 @@ impl AppPicker {
                                             },
                                         );
                                     }
-                                    let response = row(ui, app, index == self.highlighted);
+                                    let response = row(
+                                        ui,
+                                        app,
+                                        index == self.highlighted,
+                                        icons.get(&app.application.id),
+                                    );
                                     if index == self.highlighted && (up || down) {
                                         response.scroll_to_me(None);
                                     }
@@ -215,7 +224,12 @@ fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(2.0);
 }
 
-fn row(ui: &mut egui::Ui, app: &InstalledApp, highlighted: bool) -> egui::Response {
+fn row(
+    ui: &mut egui::Ui,
+    app: &InstalledApp,
+    highlighted: bool,
+    icon: Option<&egui::TextureHandle>,
+) -> egui::Response {
     let p = theme::palette(ui.ctx());
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
@@ -227,23 +241,11 @@ fn row(ui: &mut egui::Ui, app: &InstalledApp, highlighted: bool) -> egui::Respon
         egui::pos2(rect.left() + 24.0, rect.center().y),
         Vec2::splat(30.0),
     );
-    ui.painter()
-        .rect_filled(tile, tokens::RADIUS_CONTROL, p.accent_soft);
-    let glyph = if app.is_terminal {
-        ">_".to_string()
-    } else {
-        app.application
-            .name
-            .chars()
-            .next()
-            .map_or("?".into(), |c| c.to_uppercase().to_string())
-    };
-    ui.painter().text(
-        tile.center(),
-        Align2::CENTER_CENTER,
-        glyph,
-        Role::Strong.font(),
-        p.accent,
+    app_tile(
+        ui.painter(),
+        tile,
+        icon,
+        Fallback::of(Some(&app.application.name), app.is_terminal),
     );
     let mut right = rect.right() - 8.0;
     if app.is_terminal {
@@ -320,7 +322,7 @@ mod tests {
         };
         let mut choice = None;
         let _ = context.run(input, |ctx| {
-            choice = Some(picker.show(ctx, &[], true, &["x".into()]));
+            choice = Some(picker.show(ctx, &[], true, &["x".into()], &HashMap::new()));
         });
         let choice = choice.unwrap();
         assert!(!choice.close && choice.selected.is_none() && !choice.refresh);
@@ -356,7 +358,7 @@ mod tests {
                 ..Default::default()
             };
             let _ = context.run(input, |ctx| {
-                picker.show(ctx, &apps, false, &[]);
+                picker.show(ctx, &apps, false, &[], &HashMap::new());
             });
         }
         let mut selected = None;
@@ -371,7 +373,9 @@ mod tests {
             ..Default::default()
         };
         let _ = context.run(input, |ctx| {
-            selected = picker.show(ctx, &apps, false, &[]).selected;
+            selected = picker
+                .show(ctx, &apps, false, &[], &HashMap::new())
+                .selected;
         });
         assert_eq!(picker.query, "term");
         assert_eq!(selected, Some(apps[0].application.clone()));

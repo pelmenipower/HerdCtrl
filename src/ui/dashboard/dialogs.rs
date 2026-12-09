@@ -140,7 +140,13 @@ impl Dashboard {
             .collect::<HashSet<_>>()
             .into_iter()
             .collect();
-        let choice = picker.show(ctx, &self.applications, self.applications_loading, &used);
+        let choice = picker.show(
+            ctx,
+            &self.applications,
+            self.applications_loading,
+            &used,
+            &self.icon_textures,
+        );
         if let Some(application) = choice.selected {
             let is_terminal = self
                 .applications
@@ -171,7 +177,7 @@ impl Dashboard {
             self.app_picker = None;
         }
         if choice.refresh {
-            self.refresh_applications();
+            self.refresh_applications(ctx);
         }
     }
 }

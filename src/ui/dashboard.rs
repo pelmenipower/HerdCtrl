@@ -2,6 +2,7 @@
 use super::{
     actions::{self, Action, ActionState, WorkspaceInfo},
     app_picker::AppPicker,
+    app_tile,
     canvas::{self, Canvas},
     command_palette::{self, CommandPalette, PaletteResult},
     event_log::{self, EventLog, Level},
@@ -23,6 +24,7 @@ use crate::{
     core::{
         applications::{self, InstalledApp},
         config::{Config, View},
+        icons::{self as app_icons, AppIcon},
         launcher::{self, Outcome, Report},
         monitor::{sort_for_display, Monitor},
         update,
@@ -32,6 +34,7 @@ use crate::{
 };
 use eframe::egui::{self, Frame, Rect, Theme, Ui, UiBuilder, Vec2};
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::{
         atomic::AtomicBool,
@@ -76,6 +79,10 @@ pub struct Dashboard {
     applications_rx: Receiver<Vec<InstalledApp>>,
     applications_tx: Sender<Vec<InstalledApp>>,
     applications_loading: bool,
+    /// Textures of application icons by app id; emptied on Refresh.
+    icon_textures: HashMap<String, egui::TextureHandle>,
+    /// Icons of the current discovery run; every run gets a new channel.
+    icons_rx: Receiver<Vec<(String, AppIcon)>>,
     app_picker: Option<AppPicker>,
     /// Expand and focus the custom command of the selected zone once.
     open_advanced: bool,
@@ -129,7 +136,7 @@ impl Dashboard {
         app.update = load_update();
         app.update_checked = Some(Instant::now());
         app.refresh();
-        app.refresh_applications();
+        app.refresh_applications(&cc.egui_ctx);
         app
     }
 
@@ -147,6 +154,7 @@ impl Dashboard {
         let (_, reports) = mpsc::channel();
         let (monitor_tx, monitor_rx) = mpsc::channel();
         let (applications_tx, applications_rx) = mpsc::channel();
+        let (_, icons_rx) = mpsc::channel();
         let (update_tx, update_rx) = mpsc::channel();
         let selected_zone = config
             .views
@@ -183,6 +191,8 @@ impl Dashboard {
             applications_rx,
             applications_tx,
             applications_loading: false,
+            icon_textures: HashMap::new(),
+            icons_rx,
             app_picker: None,
             open_advanced: false,
             focus_display: false,
@@ -217,12 +227,31 @@ impl Dashboard {
         });
     }
 
-    fn refresh_applications(&mut self) {
+    /// Starts discovery; the same worker loads the icons after sending the list.
+    fn refresh_applications(&mut self, ctx: &egui::Context) {
         self.applications_loading = true;
         let tx = self.applications_tx.clone();
+        let icons_tx = self.reset_icons();
+        let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(applications::discover());
+            let apps = applications::discover();
+            let _ = tx.send(apps.clone());
+            ctx.request_repaint();
+            app_icons::load_all(&apps, |batch| {
+                let sent = icons_tx.send(batch).is_ok();
+                ctx.request_repaint();
+                sent
+            });
         });
+    }
+
+    /// Drops all icon textures and starts a new icon channel; a worker of an earlier run stops
+    /// at its next batch because its receiver is gone.
+    fn reset_icons(&mut self) -> Sender<Vec<(String, AppIcon)>> {
+        self.icon_textures.clear();
+        let (tx, rx) = mpsc::channel();
+        self.icons_rx = rx;
+        tx
     }
 
     fn is_running(&self) -> bool {
@@ -334,6 +363,16 @@ impl Dashboard {
         while let Ok(applications) = self.applications_rx.try_recv() {
             self.applications = applications;
             self.applications_loading = false;
+        }
+        while let Ok(batch) = self.icons_rx.try_recv() {
+            for (id, icon) in batch {
+                let texture = ctx.load_texture(
+                    format!("app-icon:{id}"),
+                    app_tile::color_image(&icon),
+                    egui::TextureOptions::LINEAR,
+                );
+                self.icon_textures.insert(id, texture);
+            }
         }
         while let Ok(result) = self.monitor_rx.try_recv() {
             match result {
@@ -900,6 +939,7 @@ impl Dashboard {
                     open_advanced: std::mem::take(&mut self.open_advanced),
                     focus_display: std::mem::take(&mut self.focus_display),
                     overlay,
+                    icons: &self.icon_textures,
                 },
             ));
         });
