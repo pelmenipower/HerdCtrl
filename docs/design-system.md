@@ -106,7 +106,7 @@ Zustände: Hover = eine Stufe heller (Übergang 120 ms), Pressed = eine dunkler,
 
 ### Zone, Tabelle, Palette, Log
 
-- **Zone, sechs Zustände** (Canvas): Idle (1 px `border_strong`, `bg_raised`), Selected (2 px `accent`, `accent_soft`, Maße, Griffe an allen vier Ecken), Pending (gestrichelt `border_strong`), Placing (2 px `accent`, Puls 12 ↔ 24 %, „placing…“), Placed (2 px `status_ok`, `status_ok_soft`), Failed (2 px `status_error`, `status_error_soft`, Kurzgrund). Der Launch-Zustand bestimmt Rahmen und Füllung, die Auswahl ergänzt Maße und Griffe. Eine Überlappung zeigt gestrichelten `border_strong` plus Hinweiszeile, nicht Rot.
+- **Zone, sechs Zustände** (Canvas): Idle (1 px `border_strong`, `bg_raised`), Selected (2 px `accent`, `accent_soft`, Maße, Griffe an allen vier Ecken), Waiting (gestrichelt `border_strong`), Placing (2 px `accent`, Puls 12 ↔ 24 %, „placing…“), Placed (2 px `status_ok`, `status_ok_soft`), Failed (2 px `status_error`, `status_error_soft`, Kurzgrund). Der Launch-Zustand bestimmt Rahmen und Füllung, die Auswahl ergänzt Maße und Griffe. Eine Überlappung zeigt gestrichelten `border_strong` plus Hinweiszeile, nicht Rot.
 - **Launch-Sequenz** (`sequence.rs`): Zeilen 32 hoch, Spalten `#`, Application, Display, Delay, Status (`—` im Leerlauf). Die Zeilenfolge ist die Startreihenfolge; ziehen über den Drag-Handle. Gewählte Zeile = gewählte Zone.
 - **Command Palette** (`command_palette.rs`, `actions.rs`): `Ctrl K`, Panel unter dem Header-Feld, jede Aktion mit Label, Gruppe, Icon und Kürzel; deaktivierte Aktionen bleiben sichtbar.
 - **Event-Log** (`event_log.rs`): Zeilen `Zeit  LEVEL  Text` in Mono 12; `OK` grün, `RUN` gold, `ERR` rot, `INFO` `text_muted` (Texte über `status_text`).

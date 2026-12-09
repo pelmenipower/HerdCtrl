@@ -14,7 +14,7 @@ Alle nennenswerten Änderungen an HerdCtrl. English version: [CHANGELOG.en.md](C
 - Neu: **Abort** beendet die Suche nach noch fehlenden Fenstern; offene Zonen werden als abgebrochen gemeldet. Programme werden dabei nie beendet. Die Fußzeile fasst den letzten Launch zusammen (`6 of 6 placed in 5.0 s`) und bietet **Retry n failed**.
 - Neu: Event-Log (**Show event log**) mit Zeitstempel für Launches, Speichern, Tray, Updates, Identify und Display-Fehler.
 - Neu: Zonen auf der Karte lassen sich per Tastatur bedienen: Tab fokussiert, Pfeiltasten verschieben um 1 %, `Shift` + Pfeil ändert die Größe, `Alt` setzt das Einrasten aus, `Delete` löscht mit Rückfrage.
-- Neu: Sechs Zonenzustände auf der Karte: Idle, Selected, Pending, Placing, Placed und Failed. Griffe zum Ändern der Größe gibt es an allen vier Ecken.
+- Neu: Sechs Zonenzustände auf der Karte: Idle, Selected, Waiting, Placing, Placed und Failed. Griffe zum Ändern der Größe gibt es an allen vier Ecken.
 - Neu: Seiten **Displays** (Backend, Erweiterungsstatus, Displays mit Auflösung und Skalierung) und **Settings** (Darstellung, Einrasten, Start at login, Pfad der Layouts, Version).
 - Neu: Der Editor berücksichtigt die Systemeinstellung für reduzierte Bewegung.
 - Geändert: Das Fenster startet mit 1280 × 800 und lässt sich bis 960 × 600 verkleinern; unter 1100 px erscheint der Inspector als Overlay.

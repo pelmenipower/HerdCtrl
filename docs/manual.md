@@ -92,7 +92,7 @@ cargo build --release --locked
 ./target/release/herdctrl
 ```
 
-The result is a single executable, `target/release/herdctrl`. Copy it somewhere on your `PATH` (for example `~/.local/bin`) if you want the tray's **Start at login** and **Edit layouts…** to keep working after you rebuild in another directory. Both use the path of the running executable.
+The result is a single executable, `target/release/herdctrl`. Copy it somewhere on your `PATH` (for example `~/.local/bin`) if you want the tray's **Start at login** and **Edit workspaces…** to keep working after you rebuild in another directory. Both use the path of the running executable.
 
 X11 needs `xrandr`, `wmctrl` and GNU `timeout` at runtime. A desktop entry and themed icons are prepared in `assets/HerdCtrl-Iconset/linux/`.
 
@@ -279,7 +279,8 @@ A workspace is a named set of zones. Several workspaces can exist side by side; 
 - **Duplicate workspace** (menu **More**) copies the workspace with all zones and applications. The copy gets no hotkey, because a hotkey can only belong to one workspace.
 - **Delete workspace…** (menu **More**) asks *Delete workspace "{name}"?* with the sentence *Its zones and hotkey are removed when you save.* Confirm with **Delete workspace** or choose **Cancel**. The deletion takes effect when you save.
 - **Hotkey:** the title row has **Record** (or **Change**) and **Clear**; see [Global hotkeys](#global-hotkeys).
-- While a launch runs, deleting zones or workspaces and reordering zones is disabled (*Wait for the launch to finish or abort it*).
+- While a launch runs, zones cannot be reordered. Deleting a zone or workspace does nothing then; the event log says *Wait for the launch to finish or abort it*.
+- Shortcuts do nothing while a dialog is open.
 
 The toolbar in the title row has **Draw zone**, **Align edges** (only with zones), **Identify** (**Hide numbers** while the numbers are shown) and **More**. A hint line appears under the title when something needs attention:
 

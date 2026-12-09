@@ -27,7 +27,7 @@ Für fast jede sichtbare Änderung reicht `egui_kittest`. Es zeichnet `Dashboard
 ```sh
 # Alle Zustände, dunkel und hell -> target/ui-snapshots/*.png
 # (edit, launching, failed, aborted, picker, recording, first-run, update, empty-workspace,
-#  palette-open, log-open, displays, settings, overlay-960, icons)
+#  palette-open, log-open, displays, settings, overlay-960, zone-focused, icons)
 cargo test --locked render_ui_snapshots -- --ignored
 # README-/Handbuch-Galerie -> docs/images/screenshot-*.png (überschreibt!)
 cargo test --locked render_docs_screenshots -- --ignored

@@ -99,7 +99,7 @@ cargo build --release --locked
 ./target/release/herdctrl
 ```
 
-Heraus kommt eine einzige Programmdatei, `target/release/herdctrl`. Kopiere sie an einen Ort in deinem `PATH` (zum Beispiel `~/.local/bin`), wenn **Start at login** und **Edit layouts…** im Tray auch nach einem Neubau in einem anderen Ordner funktionieren sollen. Beide verwenden den Pfad der laufenden Programmdatei.
+Heraus kommt eine einzige Programmdatei, `target/release/herdctrl`. Kopiere sie an einen Ort in deinem `PATH` (zum Beispiel `~/.local/bin`), wenn **Start at login** und **Edit workspaces…** im Tray auch nach einem Neubau in einem anderen Ordner funktionieren sollen. Beide verwenden den Pfad der laufenden Programmdatei.
 
 Unter X11 braucht HerdCtrl zur Laufzeit `xrandr`, `wmctrl` und GNU `timeout`. Ein Desktop-Eintrag und Icons für das hicolor-Thema liegen in `assets/HerdCtrl-Iconset/linux/`.
 
@@ -289,7 +289,8 @@ Ein Workspace ist ein benannter Satz Zonen. Es können mehrere Workspaces nebene
 - **Duplicate workspace** (Menü **More**) kopiert den Workspace mit allen Zonen und Anwendungen. Die Kopie bekommt keinen Hotkey, weil ein Hotkey nur zu einem Workspace gehören kann.
 - **Delete workspace…** (Menü **More**) fragt *Delete workspace "{name}"?* mit dem Satz *Its zones and hotkey are removed when you save.* Bestätige mit **Delete workspace** oder wähle **Cancel**. Gelöscht wird beim Speichern.
 - **Hotkey:** Die Titelzeile hat **Record** (oder **Change**) und **Clear**; siehe [Globale Hotkeys](#globale-hotkeys).
-- Während ein Start läuft, sind das Löschen von Zonen und Workspaces und das Umsortieren von Zonen gesperrt (*Wait for the launch to finish or abort it*).
+- Während ein Start läuft, lassen sich Zonen nicht umsortieren. Löschen von Zonen oder Workspaces tut dann nichts; das Event-Log meldet *Wait for the launch to finish or abort it*.
+- Solange ein Dialog offen ist, wirken keine Tastenkürzel.
 
 Die Werkzeugleiste in der Titelzeile hat **Draw zone**, **Align edges** (nur mit Zonen), **Identify** (**Hide numbers**, solange die Nummern sichtbar sind) und **More**. Eine Hinweiszeile unter dem Titel erscheint, wenn etwas Aufmerksamkeit braucht:
 
