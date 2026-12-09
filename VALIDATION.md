@@ -356,3 +356,17 @@ Method and results, branch `feature/windows-port`, Windows 11 Enterprise 10.0.26
 - UI snapshots (`render_ui_snapshots`, DX12) render all 14 images; checked by eye.
 
 Not yet verified: `herdctrl --version` in an interactive `cmd.exe`/PowerShell (AttachConsole); mixed-DPI placement and moving between monitors with different scale; tray icon appearance, menu and balloon on the real taskbar; Explorer restart; autostart from the real Run key at login; elevated windows and hung windows; `irm … | iex` against a real release; WARP adapter on the CI runner.
+
+## Command Center interface (design-v1) — 2026-12-09
+
+Branch `feature/design-v1`, Windows 11 Enterprise 10.0.26100, Rust stable 1.100.1 MSVC, same three-monitor desktop as on 2026-12-08. Linux code was compiled with `cargo clippy --all-targets --target x86_64-unknown-linux-gnu`; Linux tests run in CI.
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` (Windows and Linux target) clean; `cargo test --locked`: 307 passed, 10 ignored. New tests cover the icon set against `assets/icons` (48 SVGs), glyph coverage of the Plex fonts, soft colours and the placing pulse blended like CSS in both themes, text contrast with `status_text`, window regions down to 960 × 600, the palette filter and keyboard, the Esc order, shortcuts blocked under dialogs, abort (no process ended, nothing moved after an abort, late reports of an old run ignored), keyboard nudging and corner resizing on the map, and the scrolled launch sequence.
+- Release binary (`cargo build --release --locked`, Windows): 7,840,256 bytes (2026-12-08: 7,808,512). Fonts: IBM Plex 1,009,244 bytes replace Inter and JetBrains Mono (1,105,284 bytes); the icon set adds no crate. `Cargo.lock` unchanged.
+- Startup and memory, measured with a scratch PowerShell script: the release editor started with an empty `XDG_CONFIG_HOME`, a test registry root and `HERDCTRL_NO_UPDATE_CHECK=1`; time from `Process.Start` until the main window is visible (not the first rendered frame), working set one second later; the script ended only its own process.
+  - wgpu (DX12), 5 runs: first run 9,741 ms (first start of the new executable, Defender scan), then 80.06 / 62.57 / 48.96 / 49.88 ms; working set 266,192–269,572 KiB.
+  - Glow, 3 runs: 73.82 / 83.22 / 50.79 ms; working set 99,240–103,492 KiB.
+  - Unchanged from 2026-12-08: the < 100 ms start is met on warm starts here; the < 30 MB memory target is not met (GPU driver DLLs in the working set).
+- UI snapshots (`render_ui_snapshots`, DX12): 32 images (edit, launching, failed, aborted, picker, recording, first-run, update, empty workspace, palette open, log open, displays, settings, overlay at 960 × 600, icon sheet, focused zone; dark and light) and the gallery (`render_docs_screenshots`, 7 images) checked by eye after the fix wave. Found and fixed by looking: soft fills drawn about 42 % strong (premultiplied in linear space), inspector fields and map captions running over their panels at 960 px, the map painting over the launch sequence, and the `Ctrl S` chip stretched to the header height.
+
+Not yet verified: the editor on Linux (X11 and GNOME/Wayland) by eye, the light theme on a real desktop, reduced motion read from the GNOME settings portal and from Windows client-area animations on a real desktop, keyboard and screen-reader use on a real desktop, and the GNOME extension text "Workspace n" (takes effect after reinstalling the extension and logging in again).
