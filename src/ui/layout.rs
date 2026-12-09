@@ -1,5 +1,4 @@
 //! Window regions computed from the window size.
-#![allow(dead_code)] // design-v1: wired in T12
 
 use super::theme::tokens;
 use eframe::egui::{pos2, vec2, Color32, Rect, Stroke, Ui};
@@ -100,7 +99,6 @@ pub fn regions(screen: Rect, inspector: f32, log: f32, log_wanted: f32) -> Regio
 pub enum Edge {
     Top,
     Bottom,
-    Left,
     Right,
 }
 
@@ -114,13 +112,11 @@ pub fn paint_panel(ui: &Ui, fill: Color32, edge: Edge) {
     let (a, b) = match edge {
         Edge::Top => (rect.left_top(), rect.right_top()),
         Edge::Bottom => (rect.left_bottom(), rect.right_bottom()),
-        Edge::Left => (rect.left_top(), rect.left_bottom()),
         Edge::Right => (rect.right_top(), rect.right_bottom()),
     };
     let shift = match edge {
         Edge::Top => vec2(0.0, 0.5),
         Edge::Bottom => vec2(0.0, -0.5),
-        Edge::Left => vec2(0.5, 0.0),
         Edge::Right => vec2(-0.5, 0.0),
     };
     painter.line_segment([a + shift, b + shift], stroke);

@@ -1,5 +1,4 @@
 //! Command palette opened with Ctrl K.
-#![allow(dead_code)] // design-v1: wired in T12
 
 use super::actions::{self, Action, ActionState};
 use super::theme::{self, Role};

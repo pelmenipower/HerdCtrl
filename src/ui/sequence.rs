@@ -1,5 +1,4 @@
 //! Launch sequence table with drag reordering.
-#![allow(dead_code)] // design-v1: wired in T12
 
 use super::icons::Icon;
 use super::launch_run::ZoneState;

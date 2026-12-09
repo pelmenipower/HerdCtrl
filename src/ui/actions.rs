@@ -1,5 +1,4 @@
 //! Editor actions with labels, shortcuts and icons.
-#![allow(dead_code)] // design-v1: wired in T12
 
 use super::hotkey_input;
 use super::icons::Icon;

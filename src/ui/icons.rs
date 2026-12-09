@@ -1,11 +1,12 @@
 //! Vector icon set drawn with egui shapes (sources in assets/icons).
-#![allow(dead_code)] // design-v1: wired in T12
 
 use eframe::egui::{Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2};
 use std::f32::consts::PI;
 
 /// One icon of the design kit; the variant name is the file stem in CamelCase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+// The whole kit stays in step with assets/icons; not every icon is drawn yet.
+#[allow(dead_code)]
 pub enum Icon {
     AlignEdges,
     Check,
@@ -58,6 +59,7 @@ pub enum Icon {
 }
 
 impl Icon {
+    #[allow(dead_code)]
     pub const ALL: [Icon; 48] = [
         Icon::AlignEdges,
         Icon::Check,
@@ -110,6 +112,7 @@ impl Icon {
     ];
 
     /// File stem in `assets/icons`, e.g. `align-edges`.
+    #[allow(dead_code)]
     pub fn name(self) -> &'static str {
         match self {
             Icon::AlignEdges => "align-edges",

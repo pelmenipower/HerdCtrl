@@ -29,34 +29,6 @@ pub struct EditorModel<'a> {
     pub overlay: bool,
 }
 
-/// Old entry point until the dashboard uses `edit`.
-#[allow(dead_code)] // compat(T12)
-#[allow(clippy::too_many_arguments)]
-pub fn show(
-    ui: &mut egui::Ui,
-    view: usize,
-    index: usize,
-    zone: &mut Zone,
-    monitors: &[Monitor],
-    applications: &[InstalledApp],
-    open_advanced: bool,
-) -> Outcome {
-    edit(
-        ui,
-        EditorModel {
-            view,
-            index,
-            zone,
-            monitors,
-            applications,
-            applications_loading: false,
-            open_advanced,
-            focus_display: false,
-            overlay: false,
-        },
-    )
-}
-
 /// Shows the properties of the zone in `model`.
 pub fn edit(ui: &mut egui::Ui, model: EditorModel) -> Outcome {
     let EditorModel {
@@ -504,19 +476,5 @@ mod tests {
         harness.get_by_label("Delete zone…").click();
         harness.run_steps(2);
         assert!(harness.state().outcome.delete);
-    }
-
-    #[test]
-    fn the_old_entry_point_still_works() {
-        let mut zone = zone(None);
-        let ctx = egui::Context::default();
-        theme::install(&ctx);
-        let monitors = [monitor()];
-        let _ = ctx.run(Default::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let outcome = show(ui, 0, 0, &mut zone, &monitors, &[], false);
-                assert!(!outcome.delete && !outcome.close);
-            });
-        });
     }
 }

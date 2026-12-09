@@ -1,5 +1,4 @@
 //! Footer: last launch and event log toggle.
-#![allow(dead_code)] // design-v1: wired in T12
 
 use super::{
     actions::Action,

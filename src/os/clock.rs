@@ -1,5 +1,4 @@
 //! Local wall-clock time for the event log.
-#![allow(dead_code)] // design-v1: wired in T12
 
 /// "HH:MM:SS" with zero padding.
 pub(crate) fn format_hms(h: u32, m: u32, s: u32) -> String {

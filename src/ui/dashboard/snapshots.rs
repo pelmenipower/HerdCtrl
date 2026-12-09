@@ -4,6 +4,8 @@
 //! `cargo test --locked render_docs_screenshots -- --ignored`.
 use super::*;
 use crate::core::{config::Application, launcher::Outcome, monitor::Area};
+use crate::ui::icons::Icon;
+use eframe::egui::Margin;
 use egui_kittest::Harness;
 
 fn monitor(name: &str, x: i32, y: i32, height: u32, work_area: Option<Area>) -> Monitor {
@@ -93,6 +95,21 @@ pub(super) fn dashboard(path: PathBuf) -> Dashboard {
     dashboard.tray_running = true;
     // Fixed, so images don't depend on this machine's autostart entry.
     dashboard.autostart = true;
+    // Fixed times, so images don't depend on the clock.
+    dashboard.events = EventLog::default();
+    for (time, level, text) in [
+        ("12:04:26", Level::Info, "Ready"),
+        ("12:04:31", Level::Run, "Launching Workstation · 5 zones"),
+        ("12:04:32", Level::Ok, "Browser main placed in 1.2 s"),
+        (
+            "12:04:34",
+            Level::Err,
+            "Browser docs: No new Zen Browser window appeared within 5 s.",
+        ),
+        ("12:04:36", Level::Ok, "3 of 5 placed, 1 failed in 5.0 s"),
+    ] {
+        dashboard.events.push_at(time, level, text);
+    }
     dashboard.applications = vec![
         app("zen", "Zen Browser", "Browse the web", false),
         app(
@@ -120,48 +137,118 @@ pub(super) fn dashboard(path: PathBuf) -> Dashboard {
 }
 
 /// A 1280×800 harness. Fonts set in one frame apply from the next, so the first frame only
-/// installs the theme.
+/// installs the theme. Motion is reduced, so snapshots and tests see no animation.
 pub(super) fn harness<'a>(dashboard: Dashboard, theme: Theme) -> Harness<'a, Dashboard> {
+    harness_sized(dashboard, theme, Vec2::new(1280.0, 800.0))
+}
+
+pub(super) fn harness_sized<'a>(
+    dashboard: Dashboard,
+    theme: Theme,
+    size: Vec2,
+) -> Harness<'a, Dashboard> {
     let mut installed = false;
-    let mut harness = Harness::builder()
-        .with_size(Vec2::new(1280.0, 800.0))
-        .build_state(
-            move |ctx, dashboard: &mut Dashboard| {
-                if installed {
-                    dashboard.ui(ctx);
-                } else {
-                    theme::install(ctx);
-                    ctx.set_theme(theme);
-                    installed = true;
-                }
-            },
-            dashboard,
-        );
+    let mut harness = Harness::builder().with_size(size).build_state(
+        move |ctx, dashboard: &mut Dashboard| {
+            if installed {
+                dashboard.ui(ctx);
+            } else {
+                theme::install(ctx);
+                ctx.set_theme(theme);
+                theme::set_reduced_motion(ctx, true);
+                installed = true;
+            }
+        },
+        dashboard,
+    );
     harness.run_steps(2);
     harness
 }
 
 fn render(name: &str, theme: Theme, setup: impl FnOnce(&mut Dashboard)) {
-    render_to("target/ui-snapshots", name, theme, setup);
+    render_to(
+        "target/ui-snapshots",
+        name,
+        theme,
+        Vec2::new(1280.0, 800.0),
+        setup,
+    );
 }
 
-fn render_to(directory: &str, name: &str, theme: Theme, setup: impl FnOnce(&mut Dashboard)) {
+fn render_to(
+    directory: &str,
+    name: &str,
+    theme: Theme,
+    size: Vec2,
+    setup: impl FnOnce(&mut Dashboard),
+) {
     let mut dashboard = dashboard(PathBuf::new());
     setup(&mut dashboard);
-    let mut harness = harness(dashboard, theme);
+    let mut harness = harness_sized(dashboard, theme, size);
     harness.run_steps(2);
     let image = harness.render().expect("render with a wgpu adapter");
+    image.save(png_path(directory, name)).unwrap();
+}
+
+fn png_path(directory: &str, name: &str) -> PathBuf {
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(directory);
     std::fs::create_dir_all(&directory).unwrap();
-    image.save(directory.join(format!("{name}.png"))).unwrap();
+    directory.join(format!("{name}.png"))
+}
+
+/// Every icon at 16 and 20 px with its file name.
+fn render_icons(name: &str, theme: Theme) {
+    let mut installed = false;
+    let mut harness = Harness::builder()
+        .with_size(Vec2::new(720.0, 480.0))
+        .build_state(
+            move |ctx, _: &mut ()| {
+                if !installed {
+                    theme::install(ctx);
+                    ctx.set_theme(theme);
+                    installed = true;
+                    return;
+                }
+                let p = theme::palette(ctx);
+                egui::CentralPanel::default()
+                    .frame(Frame::NONE.fill(p.bg_base).inner_margin(Margin::same(16)))
+                    .show(ctx, |ui| {
+                        egui::Grid::new("icons")
+                            .spacing(Vec2::new(24.0, 12.0))
+                            .show(ui, |ui| {
+                                for (index, icon) in Icon::ALL.iter().enumerate() {
+                                    ui.vertical(|ui| {
+                                        ui.horizontal(|ui| {
+                                            icon.ui(ui, 16.0, p.text_primary);
+                                            icon.ui(ui, 20.0, p.accent);
+                                        });
+                                        ui.label(
+                                            theme::text(theme::Role::Caption, icon.name())
+                                                .color(p.text_muted),
+                                        );
+                                    });
+                                    if index % 6 == 5 {
+                                        ui.end_row();
+                                    }
+                                }
+                            });
+                    });
+            },
+            (),
+        );
+    harness.run_steps(2);
+    let image = harness.render().expect("render with a wgpu adapter");
+    image.save(png_path("target/ui-snapshots", name)).unwrap();
 }
 
 fn launching(d: &mut Dashboard) {
     let mut run = LaunchRun::new(0, 5, (0..5).collect());
-    for zone in 0..3 {
+    for zone in 0..2 {
         run.apply(&report(zone, Outcome::Arranged));
     }
+    run.apply(&report(2, Outcome::Placing));
     d.run = Some(run);
+    d.cancel = Some(Arc::new(AtomicBool::new(false)));
 }
 
 fn failed(d: &mut Dashboard) {
@@ -175,7 +262,27 @@ fn failed(d: &mut Dashboard) {
         Outcome::Failed("No new Zen Browser window appeared within 5 s.".into()),
     ));
     d.run = Some(run);
+    d.last_launch = Some((
+        "12:04:36".into(),
+        "4 of 5 placed, 1 failed in 5.0 s".into(),
+        false,
+    ));
     d.selected_zone = Some(3);
+}
+
+fn aborted(d: &mut Dashboard) {
+    let mut run = LaunchRun::new(0, 5, (0..5).collect());
+    for zone in 0..2 {
+        run.apply(&report(zone, Outcome::Arranged));
+    }
+    run.apply(&report(2, Outcome::Placing));
+    run.abort();
+    d.last_launch = Some((
+        "12:04:33".into(),
+        "2 of 5 placed, 3 aborted in 2.1 s".into(),
+        false,
+    ));
+    d.run = Some(run);
 }
 
 fn picker(d: &mut Dashboard) {
@@ -198,6 +305,28 @@ fn first_run(d: &mut Dashboard) {
     d.autostart = false;
 }
 
+fn empty_workspace(d: &mut Dashboard) {
+    d.selected_view = 1;
+    d.config.views[1].zones.clear();
+    d.selected_zone = None;
+}
+
+fn palette_open(d: &mut Dashboard) {
+    d.palette = Some(CommandPalette::new());
+}
+
+fn log_open(d: &mut Dashboard) {
+    d.show_log = true;
+}
+
+fn displays(d: &mut Dashboard) {
+    d.page = Page::Displays;
+}
+
+fn settings(d: &mut Dashboard) {
+    d.page = Page::Settings;
+}
+
 #[test]
 #[ignore = "needs a GPU adapter; writes PNGs to target/ui-snapshots"]
 fn render_ui_snapshots() {
@@ -205,10 +334,24 @@ fn render_ui_snapshots() {
         render(&format!("edit-{suffix}"), theme, |_| {});
         render(&format!("launching-{suffix}"), theme, launching);
         render(&format!("failed-{suffix}"), theme, failed);
+        render(&format!("aborted-{suffix}"), theme, aborted);
         render(&format!("picker-{suffix}"), theme, picker);
         render(&format!("recording-{suffix}"), theme, recording);
         render(&format!("first-run-{suffix}"), theme, first_run);
         render(&format!("update-{suffix}"), theme, update_available);
+        render(&format!("empty-workspace-{suffix}"), theme, empty_workspace);
+        render(&format!("palette-open-{suffix}"), theme, palette_open);
+        render(&format!("log-open-{suffix}"), theme, log_open);
+        render(&format!("displays-{suffix}"), theme, displays);
+        render(&format!("settings-{suffix}"), theme, settings);
+        render_to(
+            "target/ui-snapshots",
+            &format!("overlay-960-{suffix}"),
+            theme,
+            Vec2::new(960.0, 600.0),
+            |_| {},
+        );
+        render_icons(&format!("icons-{suffix}"), theme);
     }
 }
 
@@ -217,11 +360,12 @@ fn render_ui_snapshots() {
 #[ignore = "needs a GPU adapter; overwrites the PNGs in docs/images"]
 fn render_docs_screenshots() {
     let docs = "docs/images";
-    render_to(docs, "screenshot-editor", Theme::Dark, |_| {});
-    render_to(docs, "screenshot-editor-light", Theme::Light, |_| {});
-    render_to(docs, "screenshot-launching", Theme::Dark, launching);
-    render_to(docs, "screenshot-launch-failed", Theme::Light, failed);
-    render_to(docs, "screenshot-app-picker", Theme::Dark, picker);
-    render_to(docs, "screenshot-hotkey", Theme::Dark, recording);
-    render_to(docs, "screenshot-first-run", Theme::Light, first_run);
+    let size = Vec2::new(1280.0, 800.0);
+    render_to(docs, "screenshot-editor", Theme::Dark, size, |_| {});
+    render_to(docs, "screenshot-editor-light", Theme::Light, size, |_| {});
+    render_to(docs, "screenshot-launching", Theme::Dark, size, launching);
+    render_to(docs, "screenshot-launch-failed", Theme::Light, size, failed);
+    render_to(docs, "screenshot-app-picker", Theme::Dark, size, picker);
+    render_to(docs, "screenshot-hotkey", Theme::Dark, size, recording);
+    render_to(docs, "screenshot-first-run", Theme::Light, size, first_run);
 }

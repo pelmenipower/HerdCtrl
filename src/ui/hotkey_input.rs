@@ -17,7 +17,6 @@ impl Recorder {
     }
 
     /// Starts recording, e.g. for `Action::RecordHotkey`.
-    #[allow(dead_code)] // design-v1: wired in T12
     pub fn start(&mut self) {
         self.recording = true;
         self.hint = None;
@@ -131,19 +130,20 @@ pub fn show(ui: &mut egui::Ui, recorder: &mut Recorder, hotkey: &mut String) -> 
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if recorder.recording {
-                    theme::dot(ui, p.danger);
+                    theme::status_dot(ui, p.status_error);
                     ui.label("Press the shortcut…");
-                    if theme::ghost(ui, "Cancel").clicked() {
+                    if theme::ghost_button(ui, None, "Cancel").clicked() {
                         *recorder = Recorder::default();
                     }
                 } else {
                     if hotkey.trim().is_empty() {
-                        ui.label(egui::RichText::new("No hotkey").color(p.muted));
+                        ui.label(egui::RichText::new("No hotkey").color(p.text_muted));
                     } else {
                         theme::hotkey_chip(ui, &parts(hotkey));
                     }
-                    let record = theme::ghost(
+                    let record = theme::ghost_button(
                         ui,
+                        None,
                         if hotkey.trim().is_empty() {
                             "Record"
                         } else {
@@ -157,7 +157,7 @@ pub fn show(ui: &mut egui::Ui, recorder: &mut Recorder, hotkey: &mut String) -> 
                     if !hotkey.is_empty()
                         && ui
                             .add(
-                                egui::Button::new(egui::RichText::new("Clear").color(p.muted))
+                                egui::Button::new(egui::RichText::new("Clear").color(p.text_muted))
                                     .frame(false),
                             )
                             .clicked()
@@ -169,8 +169,8 @@ pub fn show(ui: &mut egui::Ui, recorder: &mut Recorder, hotkey: &mut String) -> 
         });
         if recorder.recording {
             let (text, color) = match recorder.hint {
-                Some(hint) => (hint, p.warn),
-                None => ("Hold modifiers, press a key · Esc cancels", p.muted),
+                Some(hint) => (hint, p.text_muted),
+                None => ("Hold modifiers, press a key · Esc cancels", p.text_muted),
             };
             ui.label(egui::RichText::new(text).size(12.0).color(color));
         }

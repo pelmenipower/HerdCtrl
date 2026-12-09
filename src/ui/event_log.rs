@@ -1,5 +1,4 @@
 //! Event log with local time and level.
-#![allow(dead_code)] // design-v1: wired in T12
 
 use std::collections::VecDeque;
 
@@ -73,10 +72,12 @@ impl EventLog {
         self.entries.len()
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
+    #[cfg(test)]
     pub fn last(&self) -> Option<&Entry> {
         self.entries.back()
     }

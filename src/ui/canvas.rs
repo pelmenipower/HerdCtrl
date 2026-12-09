@@ -1,4 +1,3 @@
-#![allow(dead_code)] // design-v1: `delete_request` is wired in T12
 use super::{
     icons::Icon,
     launch_run::ZoneState,

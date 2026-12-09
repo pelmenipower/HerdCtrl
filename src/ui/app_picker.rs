@@ -1,5 +1,5 @@
 use super::icons::Icon;
-use super::theme::{self, caps, text, tokens, Role};
+use super::theme::{self, text, tokens, Role};
 use crate::core::{applications::InstalledApp, config::Application};
 use eframe::egui::{self, Align2, Margin, Sense, Stroke, Vec2};
 
@@ -210,7 +210,7 @@ fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(6.0);
     ui.horizontal(|ui| {
         ui.add_space(8.0);
-        caps(ui, title);
+        theme::label(ui, title);
     });
     ui.add_space(2.0);
 }

@@ -19,4 +19,3 @@ pub mod sequence;
 pub mod theme;
 pub mod workspace;
 pub mod zone_editor;
-pub mod zone_list;

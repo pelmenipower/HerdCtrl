@@ -1,5 +1,4 @@
 //! Header: logo, command palette field, tray status, save and launch.
-#![allow(dead_code)] // design-v1: wired in T12
 
 use super::{
     actions::Action,

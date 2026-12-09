@@ -1,6 +1,5 @@
 //! The "Command Center" look: tokens as palettes for dark and light, embedded IBM Plex fonts,
 //! motion helpers and the styled building blocks (buttons, fields, chips).
-#![allow(dead_code)] // design-v1: wired in T12
 
 use super::icons::Icon;
 use eframe::egui::{
@@ -37,39 +36,6 @@ pub struct Palette {
     pub status_error_soft: Color32,
     pub text_danger: Color32,
     pub focus_ring: Color32,
-    legacy: LegacyRoles, // compat(T12)
-}
-
-/// Old role names, resolved through `Deref` until the callers move to the new fields.
-#[allow(dead_code)] // compat(T12)
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LegacyRoles {
-    pub bg: Color32,
-    pub panel: Color32,
-    pub raised: Color32,
-    pub hover: Color32,
-    pub border: Color32,
-    pub text: Color32,
-    pub muted: Color32,
-    pub accent_on: Color32,
-    pub ok: Color32,
-    pub warn: Color32,
-    pub warn_soft: Color32,
-    pub danger: Color32,
-    pub danger_soft: Color32,
-    pub monitor: Color32,
-    pub monitor_edge: Color32,
-    pub hatch: Color32,
-    pub zone: Color32,
-    pub zone_edge: Color32,
-}
-
-#[allow(dead_code)] // compat(T12)
-impl std::ops::Deref for Palette {
-    type Target = LegacyRoles;
-    fn deref(&self) -> &LegacyRoles {
-        &self.legacy
-    }
 }
 
 fn rgba(c: [u8; 4]) -> Color32 {
@@ -114,26 +80,6 @@ macro_rules! palette_from {
             status_error_soft,
             text_danger: rgba(t::TEXT_DANGER),
             focus_ring: rgba(t::FOCUS_RING),
-            legacy: LegacyRoles {
-                bg: bg_base,
-                panel: bg_surface,
-                raised: bg_raised,
-                hover: bg_raised,
-                border: border_subtle,
-                text: text_primary,
-                muted: text_muted,
-                accent_on: on_accent,
-                ok: status_ok,
-                warn: text_muted,
-                warn_soft: bg_raised,
-                danger: status_error,
-                danger_soft: status_error_soft,
-                monitor: bg_base,
-                monitor_edge: border_strong,
-                hatch: border_subtle,
-                zone: bg_raised,
-                zone_edge: border_strong,
-            },
         }
     }};
 }
@@ -207,12 +153,6 @@ pub fn semibold() -> FontFamily {
 
 pub fn bold() -> FontFamily {
     FontFamily::Name(FAMILY_BOLD.into())
-}
-
-/// Semibold, for headings and names.
-#[allow(dead_code)] // compat(T12)
-pub fn strong_family() -> FontFamily {
-    semibold()
 }
 
 /// Embeds the fonts and installs both themes' visuals, the shared spacing and text styles.
@@ -855,212 +795,6 @@ pub fn hatch(painter: &Painter, rect: Rect, color: Color32) {
     }
 }
 
-// ---- Compatibility with the old API until T12 ----
-
-#[allow(dead_code)] // compat(T12)
-pub fn strong(text: impl Into<String>) -> RichText {
-    RichText::new(text.into()).family(semibold())
-}
-
-#[allow(dead_code)] // compat(T12)
-pub fn mono(text: impl Into<String>) -> RichText {
-    RichText::new(text.into()).monospace()
-}
-
-/// Small uppercase section label.
-#[allow(dead_code)] // compat(T12)
-pub fn caps(ui: &mut Ui, text_: &str) -> Response {
-    label(ui, text_)
-}
-
-#[allow(dead_code)] // compat(T12)
-pub fn primary(ui: &mut Ui, text: &str) -> Response {
-    primary_enabled(ui, true, text)
-}
-
-#[allow(dead_code)] // compat(T12)
-pub fn primary_enabled(ui: &mut Ui, enabled: bool, text: &str) -> Response {
-    let p = palette(ui.ctx());
-    let (fill, color) = if enabled {
-        (p.accent, p.on_accent)
-    } else {
-        (p.bg_raised, p.text_muted)
-    };
-    ui.add_enabled(
-        enabled,
-        egui::Button::new(strong(text).color(color))
-            .fill(fill)
-            .stroke(Stroke::new(
-                1.0_f32,
-                if enabled { p.accent } else { p.border_subtle },
-            ))
-            .min_size(Vec2::new(0.0, 32.0)),
-    )
-}
-
-/// Secondary button with the standard height.
-#[allow(dead_code)] // compat(T12)
-pub fn button(ui: &mut Ui, text: impl Into<egui::WidgetText>) -> Response {
-    ui.add(egui::Button::new(text).min_size(Vec2::new(0.0, 30.0)))
-}
-
-/// Text-only accent button.
-#[allow(dead_code)] // compat(T12)
-pub fn ghost(ui: &mut Ui, text: &str) -> Response {
-    let p = palette(ui.ctx());
-    ui.add(
-        egui::Button::new(RichText::new(text).color(p.accent))
-            .frame(false)
-            .min_size(Vec2::new(0.0, 28.0)),
-    )
-}
-
-/// A key cap such as `Ctrl`.
-#[allow(dead_code)] // compat(T12)
-pub fn kbd(ui: &mut Ui, text: &str) {
-    let p = palette(ui.ctx());
-    Frame::NONE
-        .fill(p.bg_raised)
-        .stroke(Stroke::new(1.0_f32, p.border_subtle))
-        .corner_radius(5)
-        .inner_margin(Margin::symmetric(6, 2))
-        .show(ui, |ui| {
-            ui.label(mono(text).color(p.text_primary));
-        });
-}
-
-#[allow(dead_code)] // compat(T12)
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Tone {
-    Ok,
-    Warn,
-    Danger,
-    Muted,
-    Accent,
-}
-
-#[allow(dead_code)] // compat(T12)
-impl Tone {
-    pub fn color(self, p: &Palette) -> Color32 {
-        match self {
-            Self::Ok => p.status_ok,
-            Self::Warn => p.text_muted,
-            Self::Danger => p.status_error,
-            Self::Muted => p.text_muted,
-            Self::Accent => p.accent,
-        }
-    }
-}
-
-/// Rounded status pill with a colored dot.
-#[allow(dead_code)] // compat(T12)
-pub fn pill(ui: &mut Ui, text: &str, tone: Tone) -> Response {
-    let p = palette(ui.ctx());
-    let alert = matches!(tone, Tone::Warn | Tone::Danger | Tone::Accent);
-    let (fill, edge) = match tone {
-        Tone::Warn => (p.bg_raised, p.text_muted),
-        Tone::Danger => (p.status_error_soft, p.status_error),
-        Tone::Accent => (p.accent_soft, p.accent),
-        _ => (Color32::TRANSPARENT, p.border_subtle),
-    };
-    Frame::NONE
-        .fill(fill)
-        .stroke(Stroke::new(1.0_f32, edge))
-        .corner_radius(12)
-        .inner_margin(Margin::symmetric(10, 4))
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            ui.horizontal(|ui| {
-                dot(ui, tone.color(&p));
-                ui.label(RichText::new(text).size(12.0).color(if alert {
-                    p.text_primary
-                } else {
-                    p.text_muted
-                }));
-            });
-        })
-        .response
-}
-
-#[allow(dead_code)] // compat(T12)
-pub fn dot(ui: &mut Ui, color: Color32) {
-    status_dot(ui, color);
-}
-
-/// The HerdCtrl mark: two tiles over a wide one.
-#[allow(dead_code)] // compat(T12)
-pub fn logo(ui: &mut Ui, size: f32) {
-    let p = palette(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    let unit = size / 24.0;
-    let stroke = Stroke::new(2.0 * unit, p.accent);
-    for (x, y, w, h) in [
-        (3.0, 3.0, 8.0, 8.0),
-        (13.0, 3.0, 8.0, 8.0),
-        (3.0, 13.0, 18.0, 8.0),
-    ] {
-        ui.painter().rect_stroke(
-            Rect::from_min_size(rect.min + Vec2::new(x, y) * unit, Vec2::new(w, h) * unit),
-            1.5 * unit,
-            stroke,
-            StrokeKind::Middle,
-        );
-    }
-}
-
-/// A painted icon for the appearance toggle: half disc (system), crescent (dark) or sun (light).
-#[allow(dead_code)] // compat(T12)
-pub fn appearance_icon(ui: &mut Ui, appearance: Appearance) -> Response {
-    let p = palette(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-    if response.hovered() {
-        ui.painter().rect_filled(rect, 6.0, p.bg_raised);
-    }
-    let center = rect.center();
-    let color = if response.hovered() {
-        p.text_primary
-    } else {
-        p.text_muted
-    };
-    let painter = ui.painter();
-    match appearance {
-        Appearance::System => {
-            painter.circle_stroke(center, 6.5, Stroke::new(1.5_f32, color));
-            let half: Vec<Pos2> = (0..=16)
-                .map(|step| {
-                    let angle =
-                        std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * step as f32 / 16.0;
-                    center + 6.5 * Vec2::angled(angle)
-                })
-                .collect();
-            painter.add(egui::Shape::convex_polygon(half, color, Stroke::NONE));
-        }
-        Appearance::Dark => {
-            painter.circle_filled(center, 6.5, color);
-            painter.circle_filled(
-                center + Vec2::new(3.5, -3.0),
-                5.5,
-                if response.hovered() {
-                    p.bg_raised
-                } else {
-                    p.bg_surface
-                },
-            );
-        }
-        Appearance::Light => {
-            painter.circle_filled(center, 3.5, color);
-            for step in 0..8 {
-                let direction = Vec2::angled(std::f32::consts::TAU * step as f32 / 8.0);
-                painter.line_segment(
-                    [center + direction * 5.5, center + direction * 8.0],
-                    Stroke::new(1.5_f32, color),
-                );
-            }
-        }
-    }
-    response
-}
-
 /// The user's appearance choice; `System` follows the desktop's light or dark style.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -1072,22 +806,6 @@ pub enum Appearance {
 }
 
 impl Appearance {
-    pub fn next(self) -> Self {
-        match self {
-            Self::System => Self::Dark,
-            Self::Dark => Self::Light,
-            Self::Light => Self::System,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::System => "Appearance: system",
-            Self::Dark => "Appearance: dark",
-            Self::Light => "Appearance: light",
-        }
-    }
-
     pub fn theme(self, system: Option<Theme>) -> Theme {
         match self {
             Self::Dark => Theme::Dark,
@@ -1166,18 +884,6 @@ pub fn system_theme() -> Option<Theme> {
     }
 }
 
-/// A painted magnifier for search fields; the embedded fonts have no such glyph.
-#[allow(dead_code)] // compat(T12)
-pub fn search_icon(ui: &mut egui::Ui, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
-    let stroke = Stroke::new(1.6_f32, color);
-    let center = rect.center() - Vec2::splat(1.5);
-    ui.painter().circle_stroke(center, 5.0, stroke);
-    let handle = Vec2::splat(5.0 / std::f32::consts::SQRT_2);
-    ui.painter()
-        .line_segment([center + handle, center + handle * 2.0], stroke);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1198,13 +904,6 @@ mod tests {
         harness
     }
 
-    #[test]
-    fn accent_tone_uses_the_accent_role() {
-        for p in [dark(), light()] {
-            assert_eq!(Tone::Accent.color(&p), p.accent);
-        }
-    }
-
     #[cfg(windows)]
     #[test]
     fn apps_use_light_theme_maps_to_a_theme() {
@@ -1215,9 +914,7 @@ mod tests {
     }
 
     #[test]
-    fn appearance_cycles_and_falls_back_to_dark() {
-        assert_eq!(Appearance::System.next(), Appearance::Dark);
-        assert_eq!(Appearance::Light.next(), Appearance::System);
+    fn appearance_falls_back_to_dark() {
         assert_eq!(Appearance::System.theme(None), Theme::Dark);
         assert_eq!(Appearance::System.theme(Some(Theme::Light)), Theme::Light);
         assert_eq!(Appearance::Light.theme(Some(Theme::Dark)), Theme::Light);
@@ -1272,30 +969,6 @@ mod tests {
         assert_eq!(l.status_error_soft, rgba(tokens::light::STATUS_ERROR_SOFT));
         assert_eq!(l.text_danger, rgba(tokens::light::TEXT_DANGER));
         assert_eq!(l.focus_ring, rgba(tokens::light::FOCUS_RING));
-    }
-
-    #[test]
-    fn legacy_roles_map_to_the_new_tokens() {
-        for p in [dark(), light()] {
-            assert_eq!(p.bg, p.bg_base);
-            assert_eq!(p.panel, p.bg_surface);
-            assert_eq!(p.raised, p.bg_raised);
-            assert_eq!(p.hover, p.bg_raised);
-            assert_eq!(p.border, p.border_subtle);
-            assert_eq!(p.text, p.text_primary);
-            assert_eq!(p.muted, p.text_muted);
-            assert_eq!(p.accent_on, p.on_accent);
-            assert_eq!(p.ok, p.status_ok);
-            assert_eq!(p.warn, p.text_muted);
-            assert_eq!(p.warn_soft, p.bg_raised);
-            assert_eq!(p.danger, p.status_error);
-            assert_eq!(p.danger_soft, p.status_error_soft);
-            assert_eq!(p.monitor, p.bg_base);
-            assert_eq!(p.monitor_edge, p.border_strong);
-            assert_eq!(p.hatch, p.border_subtle);
-            assert_eq!(p.zone, p.bg_raised);
-            assert_eq!(p.zone_edge, p.border_strong);
-        }
     }
 
     #[test]

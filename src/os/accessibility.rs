@@ -1,12 +1,13 @@
 //! System accessibility settings (reduced motion).
-#![allow(dead_code)] // design-v1: wired in T12
 
 /// Windows: SPI_GETCLIENTAREAANIMATION says whether animations are on; unknown = not reduced.
+#[cfg(any(windows, test))]
 pub(crate) fn reduced_from_client_area_animation(on: Option<bool>) -> bool {
     on == Some(false)
 }
 
 /// GNOME `enable-animations`; unknown = not reduced.
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn reduced_from_enable_animations(on: Option<bool>) -> bool {
     on == Some(false)
 }

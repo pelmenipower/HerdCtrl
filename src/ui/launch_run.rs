@@ -1,5 +1,4 @@
 //! Progress of one launch as the dashboard shows it: a status per zone of the launched workspace.
-#![allow(dead_code)] // design-v1: wired in T12
 use crate::core::launcher::{self, Outcome, Report};
 use std::time::{Duration, Instant};
 
@@ -172,10 +171,7 @@ impl LaunchRun {
         self.finished.unwrap_or_else(|| self.started.elapsed())
     }
 
-    pub fn age(&self) -> Duration {
-        self.started.elapsed()
-    }
-
+    #[cfg(test)]
     pub fn state(&self, index: usize) -> Option<&ZoneState> {
         self.states.get(index)?.as_ref()
     }
@@ -204,19 +200,6 @@ fn final_state(outcome: &Outcome, elapsed: Duration) -> ZoneState {
             after: elapsed,
         },
         Outcome::Failed(error) => ZoneState::Failed(error.clone()),
-    }
-}
-
-pub fn describe(state: &ZoneState) -> String {
-    state.word().to_string()
-}
-
-/// "just now", "3 min ago", "2 h ago".
-pub fn ago(age: Duration) -> String {
-    match age.as_secs() {
-        0..=59 => "just now".into(),
-        60..=3599 => format!("{} min ago", age.as_secs() / 60),
-        _ => format!("{} h ago", age.as_secs() / 3600),
     }
 }
 
@@ -299,7 +282,6 @@ mod tests {
         assert_eq!(run.states[1], failed);
         assert_eq!(run.states[2], failed);
         assert!(run.finished.is_some());
-        assert_eq!(ago(Duration::from_secs(150)), "2 min ago");
     }
 
     #[test]
@@ -332,7 +314,7 @@ mod tests {
             reused: false,
             after: Duration::ZERO,
         };
-        assert_eq!(describe(&placed), "Placed");
+        assert_eq!(placed.word(), "Placed");
         assert_eq!(ZoneState::Failed("x".into()).word(), "Failed");
         assert!(placed.is_final() && !ZoneState::Placing.is_final());
     }

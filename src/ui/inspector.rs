@@ -1,5 +1,4 @@
 //! Inspector frame around the zone editor (panel or overlay).
-#![allow(dead_code)] // design-v1: wired in T12
 
 use super::theme::{self, tokens};
 use eframe::egui::{self, Order, Rect, Sense, Stroke, UiBuilder};

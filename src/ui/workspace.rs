@@ -1,5 +1,4 @@
 //! Work area: title row, toolbar, hints, empty states, and the split between map and sequence.
-#![allow(dead_code)] // design-v1: wired in T12
 
 use super::{
     actions::Action,
