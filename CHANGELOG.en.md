@@ -4,6 +4,8 @@ All notable changes to HerdCtrl. Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md).
 
 ## [Unreleased]
 
+## [0.2.0] – 2026-12-09
+
 ### Windows
 
 - New: HerdCtrl runs on Windows 10 and 11 (x86_64): editor, tray, global hotkeys, launching and placing windows by process ID. The hotkey key is called **Win**; `Ctrl+Alt+…` is recommended because Windows reserves many Win combinations, and the tray reports taken combinations.

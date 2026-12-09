@@ -4,6 +4,8 @@ Alle nennenswerten Änderungen an HerdCtrl. English version: [CHANGELOG.en.md](C
 
 ## [Unveröffentlicht]
 
+## [0.2.0] – 2026-12-09
+
 ### Windows
 
 - Neu: HerdCtrl läuft unter Windows 10 und 11 (x86_64) neben X11 und GNOME 50: Editor, Tray mit Menü und Hotkeys, Start der Views und Platzierung der Fenster über die Win32-Fenster-API, Zuordnung per PID statt Titel.
