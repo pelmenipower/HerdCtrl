@@ -46,17 +46,17 @@ Power users, developers, and sysadmins who frequently open complex setups (e.g.,
   * **Command / Executable:** Executable path or inline command (e.g., `alacritty -e herdr` or `zen-browser`).
   * **Launch Delay (ms):** Optional delay buffer to allow heavy applications time to spawn before applying movement vectors.
 
-### 4.3. View Management (Workspace Profiles)
-* **Named Views:** Save combinations of zones as a distinct "View" (e.g., *"Dev Setup"*, *"Writing Mode"*).
-* **Configuration File:** Persist all views, zones, monitor rules, and hotkey bindings in a clean, human-readable JSON file stored at `~/.config/herdctrl/layouts.json`.
+### 4.3. Workspace Management
+* **Named Workspaces:** Save combinations of zones as a distinct "Workspace" (e.g., *"Dev Setup"*, *"Writing Mode"*). Earlier versions called them "views"; the JSON key `views` stays for compatibility (see 4.9).
+* **Configuration File:** Persist all workspaces, zones, monitor rules, and hotkey bindings in a clean, human-readable JSON file stored at `~/.config/herdctrl/layouts.json`.
 
 ### 4.4. Triggering Mechanisms
-* **Dashboard Launcher:** Visual buttons inside the HerdCtrl GUI to launch any View instantly.
-* **Global Hotkeys:** Assign custom key combinations (e.g., `Super + Shift + C`) to trigger specific views globally, even when HerdCtrl is running in the background.
-* **Tray Process (user-approved scope extension):** A lightweight background process without an editor window owns the global hotkeys and shows a system tray icon (StatusNotifierItem). Its menu launches views, opens the editor, toggles start at login and quits. It reloads the configuration after saving and reports errors as desktop notifications.
+* **Dashboard Launcher:** Visual buttons inside the HerdCtrl GUI to launch any Workspace instantly.
+* **Global Hotkeys:** Assign custom key combinations (e.g., `Super + Shift + C`) to trigger specific workspaces globally, even when HerdCtrl is running in the background.
+* **Tray Process (user-approved scope extension):** A lightweight background process without an editor window owns the global hotkeys and shows a system tray icon (StatusNotifierItem). Its menu launches workspaces, opens the editor, toggles start at login and quits. It reloads the configuration after saving and reports errors as desktop notifications.
 
 ### 4.5. The Launch & Move Engine (Linux/Ubuntu X11 Execution Pipeline)
-Upon triggering a View:
+Upon triggering a Workspace:
 1. **Geometry Calculation:** Query active screen geometries; calculate target pixel dimensions $(X, Y, W, H)$ from the saved relative percentage bounds.
 2. **Process Spawning:** Launch each zone's defined shell command asynchronously via `std::process::Command`, recording the target Process ID (PID).
 3. **Window Polling:** Execute an asynchronous polling loop to wait until a valid window handle associated with the process appears in the window manager window stack.
@@ -90,6 +90,15 @@ Upon triggering a View:
 * Configuration lives in `%LOCALAPPDATA%\herdctrl\layouts.json`; `XDG_CONFIG_HOME` overrides it on every platform. Start at login is a `HKCU\…\Run` value. The tray stops on a named event instead of SIGTERM, so `install.ps1` can restart it.
 * `install.ps1` installs per user into `%LOCALAPPDATA%\Programs\HerdCtrl`, verifies every download against `SHA256SUMS`, adds a Start menu shortcut and the user PATH, and updates, checks and uninstalls like `install.sh`. Releases ship one `SHA256SUMS` covering the Linux and Windows assets.
 
+### 4.9 Editor interface "Command Center" (user-approved scope extension)
+
+* The editor follows `docs/design-system.md` (from the user's `DESIGN.md`, 2026-12-09): dark default and light theme from one token set, IBM Plex Sans Condensed and IBM Plex Mono embedded in the binary, a 16 px vector icon set drawn without extra crates, and no gradients, glows or shadows.
+* Window layout: header (logo, command palette, tray status, save, the single primary **Launch** button), navigation (workspaces, then Displays and Settings), work area (title row, monitor map, launch sequence), an inspector shown only while a zone is selected (an overlay below 1100 px width) and a footer with the last launch and the event log. Minimum window size 960 × 600.
+* Zones show six states on the map: idle, selected, pending, placing, placed and failed, always with a word or icon besides the colour. The launch sequence is a table (`#`, application, display, delay, status) whose row order is the zone order in `layouts.json`; rows can be dragged to reorder.
+* While a workspace launches, **Launch** becomes **Abort · n / m**. Abort stops waiting for windows and reports the remaining zones as aborted; it never ends processes HerdCtrl started.
+* A command palette (`Ctrl K`) reaches every editor action and shows its shortcut. An event log with local time and level (`OK`, `RUN`, `ERR`, `INFO`) opens from the footer. Zones can be moved and resized with the keyboard; motion follows the system's reduced-motion setting.
+* The UI, tray, notifications and documentation call layouts "workspaces". The configuration format is unchanged: existing `layouts.json` files load without migration.
+
 ---
 
 ## 5. System Architecture & File Structure
@@ -101,7 +110,9 @@ herdctrl/
 ├── update.sh         # Update entry point for the release page
 ├── install.ps1       # Windows per-user installer and updater (installed as herdctrl-update.ps1)
 ├── assets/
-│   └── icon.png
+│   ├── icon.png
+│   ├── fonts/        # IBM Plex (SIL OFL 1.1)
+│   └── icons/        # SVG sources of the icon set
 └── src/
     ├── main.rs           # Application entrypoint & event loop
     ├── cli.rs            # Command-line modes (--tray, --version, --help)
@@ -109,8 +120,12 @@ herdctrl/
     ├── tray/             # Platform tray icons, notifications, autostart (linux.rs, windows.rs)
     ├── ui/
     │   ├── mod.rs        # UI module routing
+    │   ├── theme.rs      # Design tokens, fonts, building blocks (theme/tokens.rs)
+    │   ├── icons.rs      # Vector icon set
     │   ├── canvas.rs     # Interactive monitor canvas & zone drawing logic
-    │   └── dashboard.rs  # Main View manager & configuration panel
+    │   ├── sequence.rs   # Launch sequence table
+    │   ├── actions.rs    # Editor actions, shortcuts, command palette entries
+    │   └── dashboard.rs  # Main workspace manager: header, navigation, work area, inspector, footer
     ├── core/
     │   ├── mod.rs
     │   ├── config.rs     # JSON load/save mechanisms

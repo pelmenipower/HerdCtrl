@@ -1,4 +1,6 @@
+pub mod accessibility;
 pub mod child_env;
+pub mod clock;
 #[cfg(target_os = "linux")]
 pub mod gnome;
 #[cfg(target_os = "linux")]
