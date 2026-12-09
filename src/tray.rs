@@ -1,4 +1,4 @@
-//! Background tray process: owns the global hotkeys and launches views without
+//! Background tray process: owns the global hotkeys and launches workspaces without
 //! an editor window, so no renderer or GUI state stays resident.
 use crate::{
     core::{
@@ -13,7 +13,11 @@ use std::{
     fs::{self, File},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::mpsc::{self, Receiver, Sender},
+    sync::{
+        atomic::AtomicBool,
+        mpsc::{self, Receiver, Sender},
+        Arc,
+    },
     thread,
     time::{Duration, Instant, SystemTime},
 };
@@ -59,7 +63,7 @@ enum UpdateCheck {
 /// One tray menu row, the same on every platform.
 #[derive(Clone, Debug, PartialEq)]
 enum MenuEntry {
-    /// `message: None` only for the disabled "No views yet" row.
+    /// `message: None` only for the disabled "No workspaces yet" row.
     Item {
         label: String,
         enabled: bool,
@@ -108,7 +112,7 @@ fn menu_entries(
         .collect();
     if entries.is_empty() {
         entries.push(MenuEntry::Item {
-            label: "No views yet".into(),
+            label: "No workspaces yet".into(),
             enabled: false,
             message: None,
         });
@@ -123,7 +127,7 @@ fn menu_entries(
     }
     entries.extend([
         MenuEntry::Item {
-            label: "Edit layouts…".into(),
+            label: "Edit workspaces…".into(),
             enabled: true,
             message: Some(Message::Edit),
         },
@@ -455,7 +459,7 @@ pub fn run() -> Result<(), String> {
                         notifier.show("Editor could not start", &e);
                     }
                 }
-                Ok(None) => notifier.show("HerdCtrl", "The layout editor is already open"),
+                Ok(None) => notifier.show("HerdCtrl", "The workspace editor is already open"),
                 Err(e) => notifier.show("Editor could not start", &e),
             },
             Some(Message::Autostart(enabled)) => {
@@ -519,7 +523,12 @@ fn refresh_update(icon: &Option<Icon>, updates: &Updates) {
 
 fn launch(config: &Config, index: usize, events: &Sender<Report>) {
     if let Some(view) = config.views.get(index) {
-        launcher::launch(view.clone(), events.clone());
+        // The tray never aborts a launch, so its token stays unset.
+        launcher::launch(
+            view.clone(),
+            events.clone(),
+            Arc::new(AtomicBool::new(false)),
+        );
     }
 }
 
@@ -529,6 +538,10 @@ fn report(events: &Receiver<String>, launches: &Receiver<Report>, notifier: &Not
         notifier.show("HerdCtrl", &message);
     }
     while let Ok(report) = launches.try_recv() {
+        // Placing is progress, not a result.
+        if !report.outcome.is_final() {
+            continue;
+        }
         eprintln!("{report}");
         if !report.is_success() {
             notifier.show("HerdCtrl", &report.to_string());
@@ -704,9 +717,9 @@ mod tests {
         assert_eq!(
             names,
             [
-                "No views yet",
+                "No workspaces yet",
                 "Update to 0.2.0…",
-                "Edit layouts…",
+                "Edit workspaces…",
                 "Start at login",
                 "Check for updates daily",
                 "Quit HerdCtrl"
@@ -742,7 +755,7 @@ mod tests {
                 },
                 MenuEntry::Separator,
                 MenuEntry::Item {
-                    label: "Edit layouts…".into(),
+                    label: "Edit workspaces…".into(),
                     enabled: true,
                     message: Some(Message::Edit)
                 },

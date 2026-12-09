@@ -3,7 +3,11 @@ use crate::os::{process, Backend, Window};
 use std::{
     collections::{HashMap, HashSet},
     fmt,
-    sync::mpsc::Sender,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::Sender,
+        Arc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -19,7 +23,11 @@ mod x11_tests;
 static VIEW_RUN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 mod matching;
 
-/// One result of a view launch. `zone` indexes the launched view's zones; `None` concerns the whole view.
+/// Failure text of zones a launch was aborted before it placed them.
+pub const ABORTED: &str = "Aborted";
+
+/// One result of a workspace launch. `zone` indexes the launched workspace's zones; `None`
+/// concerns the whole workspace.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Report {
     pub zone: Option<usize>,
@@ -29,11 +37,20 @@ pub struct Report {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
+    /// Not final: the zone's window is being searched for and placed.
+    Placing,
     /// An already open window was moved into the zone.
     Arranged,
     /// A new window was opened and placed.
     Opened,
     Failed(String),
+}
+
+impl Outcome {
+    /// Every outcome but `Placing` ends its zone.
+    pub fn is_final(&self) -> bool {
+        !matches!(self, Self::Placing)
+    }
 }
 
 impl Report {
@@ -61,6 +78,7 @@ impl Report {
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let text = match &self.outcome {
+            Outcome::Placing => "placing…",
             Outcome::Arranged => "existing window arranged",
             Outcome::Opened => "positioned",
             Outcome::Failed(error) => error,
@@ -73,10 +91,32 @@ impl fmt::Display for Report {
     }
 }
 
-pub fn launch(view: View, events: Sender<Report>) {
+/// Every zone of the view ended as aborted.
+fn aborted_reports(view: &View) -> Vec<Report> {
+    view.zones
+        .iter()
+        .enumerate()
+        .map(|(index, zone)| Report::zone(index, &zone.name, Outcome::Failed(ABORTED.into())))
+        .collect()
+}
+
+/// Launches the view on a worker. Setting `cancel` ends the launch at the next checkpoint:
+/// nothing is started or moved after that and every open zone reports `ABORTED`. Programs
+/// that already started are never ended.
+pub fn launch(view: View, events: Sender<Report>, cancel: Arc<AtomicBool>) {
     let backend = Backend::detect();
     thread::spawn(move || {
         let _view_run = VIEW_RUN.lock().unwrap_or_else(|error| error.into_inner());
+        let cancel = &*cancel;
+        let abort_all = |events: &Sender<Report>| {
+            for report in aborted_reports(&view) {
+                let _ = events.send(report);
+            }
+        };
+        if cancel.load(Ordering::Relaxed) {
+            abort_all(&events);
+            return;
+        }
         let apps = if view
             .zones
             .iter()
@@ -86,6 +126,10 @@ pub fn launch(view: View, events: Sender<Report>) {
         } else {
             Vec::new()
         };
+        if cancel.load(Ordering::Relaxed) {
+            abort_all(&events);
+            return;
+        }
         let monitors = match backend.monitors() {
             Ok(monitors) => monitors,
             Err(error) => {
@@ -93,6 +137,10 @@ pub fn launch(view: View, events: Sender<Report>) {
                 return;
             }
         };
+        if cancel.load(Ordering::Relaxed) {
+            abort_all(&events);
+            return;
+        }
         let windows = match backend.windows() {
             Ok(windows) => windows,
             Err(error) => {
@@ -100,6 +148,10 @@ pub fn launch(view: View, events: Sender<Report>) {
                 return;
             }
         };
+        if cancel.load(Ordering::Relaxed) {
+            abort_all(&events);
+            return;
+        }
         let initial: HashSet<_> = windows.iter().map(|window| window.id.clone()).collect();
         let claimed = std::sync::Mutex::new(HashSet::new());
         let roots = std::sync::Mutex::new(HashMap::new());
@@ -122,6 +174,7 @@ pub fn launch(view: View, events: Sender<Report>) {
             initial: &initial,
             claimed: &claimed,
             roots: &roots,
+            cancel,
         };
         thread::scope(|scope| {
             for (index, (zone, selection)) in view.zones.into_iter().zip(selections).enumerate() {
@@ -133,7 +186,7 @@ pub fn launch(view: View, events: Sender<Report>) {
                     let _ = events.send(Report::zone(
                         index,
                         &zone.name,
-                        Outcome::Failed(format!("monitor {} is disconnected", zone.monitor)),
+                        Outcome::Failed(format!("display {} is disconnected", zone.monitor)),
                     ));
                     continue;
                 };
@@ -178,6 +231,15 @@ pub fn launch(view: View, events: Sender<Report>) {
                 scope.spawn(move || {
                     let bounds = zone.bounds.pixels(&monitor);
                     if let Some(window) = reused {
+                        if cancel.load(Ordering::Relaxed) {
+                            let _ = events.send(Report::zone(
+                                index,
+                                &zone.name,
+                                Outcome::Failed(ABORTED.into()),
+                            ));
+                            return;
+                        }
+                        let _ = events.send(Report::zone(index, &zone.name, Outcome::Placing));
                         let outcome = match backend.position(&window, &monitor, bounds) {
                             Ok(()) => Outcome::Arranged,
                             Err(error) => Outcome::Failed(error),
@@ -188,19 +250,33 @@ pub fn launch(view: View, events: Sender<Report>) {
                     let placed = {
                         let _guard = app_lock
                             .map(|lock| lock.lock().unwrap_or_else(|error| error.into_inner()));
-                        launch_new(
-                            index,
-                            &zone,
-                            selected_app.as_ref(),
-                            matcher.as_ref(),
-                            &monitor,
-                            run,
-                        )
+                        // Checked under the lock, before anything is started.
+                        if cancel.load(Ordering::Relaxed) {
+                            Err(ABORTED.to_string())
+                        } else {
+                            launch_new(
+                                index,
+                                &zone,
+                                selected_app.as_ref(),
+                                matcher.as_ref(),
+                                &monitor,
+                                run,
+                                &|| {
+                                    let _ = events.send(Report::zone(
+                                        index,
+                                        &zone.name,
+                                        Outcome::Placing,
+                                    ));
+                                },
+                            )
+                        }
                     };
                     match placed {
                         Ok(window) => {
                             let _ = events.send(Report::zone(index, &zone.name, Outcome::Opened));
-                            settle(backend, &window, &monitor, bounds);
+                            settle(cancel, &SETTLE_MS, || {
+                                backend.position(&window, &monitor, bounds).is_ok()
+                            });
                         }
                         Err(error) => {
                             let _ = events.send(Report::zone(
@@ -216,12 +292,29 @@ pub fn launch(view: View, events: Sender<Report>) {
     });
 }
 
+/// Test helpers: a launch nobody aborts, and the next final report (skips `Placing`).
+#[cfg(all(test, target_os = "linux"))]
+fn launch_open(view: View, events: Sender<Report>) {
+    launch(view, events, Arc::new(AtomicBool::new(false)));
+}
+
+#[cfg(all(test, target_os = "linux"))]
+fn recv_final(events: &std::sync::mpsc::Receiver<Report>, timeout: Duration) -> Report {
+    loop {
+        let report = events.recv_timeout(timeout).unwrap();
+        if report.outcome.is_final() {
+            return report;
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Run<'a> {
     backend: Backend,
     initial: &'a HashSet<String>,
     claimed: &'a std::sync::Mutex<HashSet<String>>,
     roots: &'a std::sync::Mutex<HashMap<usize, u32>>,
+    cancel: &'a AtomicBool,
 }
 
 struct RootGuard<'a> {
@@ -279,18 +372,42 @@ const SETTLE_MS: [u64; 3] = [250, 500, 1000];
 
 /// Freshly started apps (e.g. Ptyxis with restore-window-size, Zen) may apply
 /// their saved size or position after the window first appears, overriding
-/// the zone. Re-apply it a few times; stop once the window is gone.
-fn settle(
-    backend: Backend,
-    window: &Window,
-    monitor: &super::monitor::Monitor,
-    bounds: (i32, i32, u32, u32),
-) {
-    for pause in SETTLE_MS {
-        thread::sleep(Duration::from_millis(pause));
-        if backend.position(window, monitor, bounds).is_err() {
+/// the zone. Re-apply it a few times; stop once `position` fails (the window is
+/// gone) or the launch is aborted, so nothing moves after an abort.
+fn settle(cancel: &AtomicBool, pauses: &[u64], mut position: impl FnMut() -> bool) {
+    for pause in pauses {
+        if cancel.load(Ordering::Relaxed) {
             return;
         }
+        thread::sleep(Duration::from_millis(*pause));
+        if cancel.load(Ordering::Relaxed) || !position() {
+            return;
+        }
+    }
+}
+
+/// Polls until `poll` yields the window, fails, `deadline` passes or the launch is aborted;
+/// sleeps 80 ms between calls. An abort before a call returns `ABORTED` without calling `poll`.
+fn wait_for_window(
+    cancel: &AtomicBool,
+    deadline: Instant,
+    mut poll: impl FnMut() -> Result<Option<Window>, String>,
+    timeout: impl FnOnce() -> String,
+) -> Result<Window, String> {
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(ABORTED.into());
+        }
+        if let Some(window) = poll()? {
+            return Ok(window);
+        }
+        if Instant::now() >= deadline {
+            return Err(timeout());
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(ABORTED.into());
+        }
+        thread::sleep(Duration::from_millis(80));
     }
 }
 
@@ -301,6 +418,7 @@ fn launch_new(
     matcher: Option<&matching::AppMatcher>,
     monitor: &super::monitor::Monitor,
     run: Run,
+    placing: &dyn Fn(),
 ) -> Result<Window, String> {
     let script = script(zone);
     // Checked under the app lock so a same-app zone that just launched is already visible.
@@ -352,62 +470,75 @@ fn launch_new(
     let delay_end = Instant::now() + Duration::from_millis(zone.delay_ms);
     let deadline = delay_end + Duration::from_secs(5);
     let mut pids = HashSet::new();
-    loop {
-        process::descendants(pid, &mut pids);
-        if Instant::now() >= delay_end {
-            let windows = run.backend.windows()?;
-            let mut claimed = run
-                .claimed
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            let other_roots: HashSet<u32> = run
-                .roots
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .iter()
-                .filter(|(zone, _)| **zone != index)
-                .map(|(_, root)| *root)
-                .collect();
-            let mut windows_per_pid: HashMap<u32, usize> = HashMap::new();
-            for window in &windows {
-                *windows_per_pid.entry(window.pid).or_default() += 1;
+    let mut placing_sent = false;
+    wait_for_window(
+        run.cancel,
+        deadline,
+        || {
+            process::descendants(pid, &mut pids);
+            if Instant::now() >= delay_end {
+                if !placing_sent {
+                    placing_sent = true;
+                    placing();
+                }
+                let windows = run.backend.windows()?;
+                let mut claimed = run
+                    .claimed
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                let other_roots: HashSet<u32> = run
+                    .roots
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .iter()
+                    .filter(|(zone, _)| **zone != index)
+                    .map(|(_, root)| *root)
+                    .collect();
+                let mut windows_per_pid: HashMap<u32, usize> = HashMap::new();
+                for window in &windows {
+                    *windows_per_pid.entry(window.pid).or_default() += 1;
+                }
+                let weak = |window: &Window| {
+                    matcher.is_some_and(|matcher| matcher.owns_pid(window.pid))
+                        && !process::has_ancestor(window.pid, &other_roots)
+                        && script_matches(
+                            process::identity(window.pid).terminal_command.as_deref(),
+                            script,
+                            windows_per_pid
+                                .get(&window.pid)
+                                .is_some_and(|count| *count > 1),
+                        )
+                };
+                let window = pick(windows, run.initial, &pids, weak, &mut claimed);
+                drop(claimed);
+                if let Some(window) = window {
+                    // Nothing moves once the launch is aborted.
+                    if run.cancel.load(Ordering::Relaxed) {
+                        return Err(ABORTED.into());
+                    }
+                    return run
+                        .backend
+                        .position(&window, monitor, zone.bounds.pixels(monitor))
+                        .map(|()| Some(window));
+                }
             }
-            let weak = |window: &Window| {
-                matcher.is_some_and(|matcher| matcher.owns_pid(window.pid))
-                    && !process::has_ancestor(window.pid, &other_roots)
-                    && script_matches(
-                        process::identity(window.pid).terminal_command.as_deref(),
-                        script,
-                        windows_per_pid
-                            .get(&window.pid)
-                            .is_some_and(|count| *count > 1),
-                    )
-            };
-            let window = pick(windows, run.initial, &pids, weak, &mut claimed);
-            drop(claimed);
-            if let Some(window) = window {
-                return run
-                    .backend
-                    .position(&window, monitor, zone.bounds.pixels(monitor))
-                    .map(|()| window);
+            if let Ok(status) = exit_rx.try_recv() {
+                if !status.success() {
+                    return Err(format!("Program exited with {status}. For terminal programs, enable Run in terminal or choose a terminal application."));
+                }
             }
-        }
-        if let Ok(status) = exit_rx.try_recv() {
-            if !status.success() {
-                return Err(format!("Program exited with {status}. For terminal programs, enable Run in terminal or choose a terminal application."));
-            }
-        }
-        if Instant::now() >= deadline {
+            Ok(None)
+        },
+        || {
             if let Some(name) = single_instance {
-                return Err(format!("{name} is already running and its desktop entry offers no New Window action, so no second window opened. Open another window manually, then launch the view again."));
+                return format!("{name} is already running and its desktop entry offers no New Window action, so no second window opened. Open another window manually, then launch the workspace again.");
             }
-            return Err(match app {
+            match app {
                 Some(app) => format!("No new {} window appeared within 5 s.", app.application.name),
                 None => "No new window belonging to this process appeared within 5 s. Select a terminal application for terminal programs.".into(),
-            });
-        }
-        thread::sleep(Duration::from_millis(80));
-    }
+            }
+        },
+    )
 }
 
 /// Whether a fresh window of the app may be this zone's window. A window of a shared server
@@ -443,8 +574,132 @@ fn pick(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+
     fn window(id: &str, pid: u32) -> Window {
         Window { id: id.into(), pid }
+    }
+
+    fn later() -> Instant {
+        Instant::now() + Duration::from_secs(5)
+    }
+
+    #[test]
+    fn abort_ends_waiting_zones_without_killing() {
+        // Aborted before the first poll: nothing is polled.
+        let cancel = AtomicBool::new(true);
+        let polls = Cell::new(0);
+        let result = wait_for_window(
+            &cancel,
+            later(),
+            || {
+                polls.set(polls.get() + 1);
+                Ok(None)
+            },
+            || "timeout".into(),
+        );
+        assert_eq!(result.unwrap_err(), ABORTED);
+        assert_eq!(polls.get(), 0);
+        // Aborted while waiting: the loop ends after the current poll.
+        let cancel = AtomicBool::new(false);
+        let result = wait_for_window(
+            &cancel,
+            later(),
+            || {
+                polls.set(polls.get() + 1);
+                cancel.store(true, Ordering::Relaxed);
+                Ok(None)
+            },
+            || "timeout".into(),
+        );
+        assert_eq!(result.unwrap_err(), ABORTED);
+        assert_eq!(polls.get(), 1);
+    }
+
+    #[test]
+    fn wait_for_window_returns_the_window_errors_and_the_timeout() {
+        let cancel = AtomicBool::new(false);
+        let mut calls = 0;
+        let found = wait_for_window(
+            &cancel,
+            later(),
+            || {
+                calls += 1;
+                Ok((calls == 2).then(|| window("w", 1)))
+            },
+            || "timeout".into(),
+        );
+        assert_eq!(found.unwrap().id, "w");
+        let failed = wait_for_window(&cancel, later(), || Err("boom".into()), || "t".into());
+        assert_eq!(failed.unwrap_err(), "boom");
+        let expired = wait_for_window(&cancel, Instant::now(), || Ok(None), || "t".into());
+        assert_eq!(expired.unwrap_err(), "t");
+    }
+
+    #[test]
+    fn settle_moves_nothing_after_an_abort() {
+        let moves = Cell::new(0);
+        let cancel = AtomicBool::new(true);
+        settle(&cancel, &[0, 0], || {
+            moves.set(moves.get() + 1);
+            true
+        });
+        assert_eq!(moves.get(), 0);
+        // Aborted during a pause: the pending move is skipped too.
+        let cancel = AtomicBool::new(false);
+        settle(&cancel, &[0, 0, 0], || {
+            moves.set(moves.get() + 1);
+            cancel.store(true, Ordering::Relaxed);
+            true
+        });
+        assert_eq!(moves.get(), 1);
+        // Without abort every pause re-applies the placement, until the window is gone.
+        let cancel = AtomicBool::new(false);
+        moves.set(0);
+        settle(&cancel, &[0, 0, 0], || {
+            moves.set(moves.get() + 1);
+            moves.get() < 2
+        });
+        assert_eq!(moves.get(), 2);
+    }
+
+    #[test]
+    fn an_aborted_launch_reports_every_zone_aborted() {
+        let zone = |name: &str| super::super::config::Zone {
+            name: name.into(),
+            monitor: "DP-1".into(),
+            command: String::new(),
+            application: None,
+            terminal_command: String::new(),
+            run_in_terminal: false,
+            delay_ms: 0,
+            bounds: super::super::monitor::Bounds::default(),
+        };
+        let view = View {
+            name: "w".into(),
+            hotkey: String::new(),
+            zones: vec![zone("a"), zone("b")],
+        };
+        let reports = aborted_reports(&view);
+        assert_eq!(reports.len(), 2);
+        assert_eq!(reports[1].zone, Some(1));
+        assert_eq!(reports[1].name, "b");
+        assert_eq!(reports[1].outcome, Outcome::Failed(ABORTED.into()));
+    }
+
+    #[test]
+    fn only_placing_is_not_final() {
+        assert!(!Outcome::Placing.is_final());
+        for outcome in [
+            Outcome::Arranged,
+            Outcome::Opened,
+            Outcome::Failed("x".into()),
+        ] {
+            assert!(outcome.is_final());
+        }
+        let report = Report::zone(0, "Zen", Outcome::Placing);
+        assert!(report.is_success());
+        assert_eq!(report.to_string(), "Zen: placing…");
     }
 
     #[test]

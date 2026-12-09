@@ -68,11 +68,8 @@ fn gnome_live_launch_and_resize_on_each_monitor() {
             );
             let expected = layout.zones[0].bounds.pixels(monitor);
             let (tx, rx) = mpsc::channel();
-            launch(layout, tx);
-            let message = rx
-                .recv_timeout(Duration::from_secs(10))
-                .unwrap()
-                .to_string();
+            launch_open(layout, tx);
+            let message = recv_final(&rx, Duration::from_secs(10)).to_string();
             assert!(message.ends_with(": positioned"), "{backend}: {message}");
             let deadline = Instant::now() + Duration::from_secs(3);
             loop {
@@ -122,25 +119,22 @@ fn gnome_live_launch_and_resize_on_each_monitor() {
         }
     }
     let (tx, rx) = mpsc::channel();
-    launch(view(&monitors[0].name, "true".into()), tx);
-    let message = rx
-        .recv_timeout(Duration::from_secs(10))
-        .unwrap()
-        .to_string();
+    launch_open(view(&monitors[0].name, "true".into()), tx);
+    let message = recv_final(&rx, Duration::from_secs(10)).to_string();
     assert!(
         message.contains("No new window belonging to this process"),
         "{message}"
     );
     let (tx, rx) = mpsc::channel();
     let marker = directory.join("must-not-exist");
-    launch(
+    launch_open(
         view(
             "herdctrl-disconnected",
             format!("touch {}", quote(marker.to_str().unwrap())),
         ),
         tx,
     );
-    let message = rx.recv_timeout(Duration::from_secs(4)).unwrap().to_string();
+    let message = recv_final(&rx, Duration::from_secs(4)).to_string();
     assert!(message.contains("is disconnected"), "{message}");
     assert!(!marker.exists());
     let output = json!({
@@ -188,11 +182,8 @@ fn gnome_live_terminal_program_has_tty_and_reuses_its_window() {
         .map(|w| w.id)
         .collect();
     let (tx, rx) = mpsc::channel();
-    launch(layout.clone(), tx.clone());
-    let first = rx
-        .recv_timeout(Duration::from_secs(10))
-        .unwrap()
-        .to_string();
+    launch_open(layout.clone(), tx.clone());
+    let first = recv_final(&rx, Duration::from_secs(10)).to_string();
     assert!(first.ends_with(": positioned"), "{first}");
     let deadline = Instant::now() + Duration::from_secs(3);
     while !marker.exists() && Instant::now() < deadline {
@@ -226,13 +217,10 @@ fn gnome_live_terminal_program_has_tty_and_reuses_its_window() {
         "tty-ok\n",
         "Program did not receive a terminal"
     );
-    launch(layout.clone(), tx.clone());
-    launch(layout, tx);
+    launch_open(layout.clone(), tx.clone());
+    launch_open(layout, tx);
     for _ in 0..2 {
-        let reused = rx
-            .recv_timeout(Duration::from_secs(10))
-            .unwrap()
-            .to_string();
+        let reused = recv_final(&rx, Duration::from_secs(10)).to_string();
         assert!(reused.ends_with(": existing window arranged"), "{reused}");
     }
     let after = Backend::Gnome.windows().unwrap();

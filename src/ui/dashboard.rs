@@ -26,7 +26,11 @@ use global_hotkey::hotkey::HotKey;
 use std::{
     collections::HashSet,
     path::PathBuf,
-    sync::mpsc::{self, Receiver, Sender},
+    sync::{
+        atomic::AtomicBool,
+        mpsc::{self, Receiver, Sender},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 
@@ -340,7 +344,12 @@ impl Dashboard {
         // Drop reports of an earlier run so they cannot land on this one.
         while self.reports.try_recv().is_ok() {}
         self.run = Some(LaunchRun::new(view, source.zones.len(), launched));
-        launcher::launch(subset, self.report_tx.clone());
+        // compat(T12): T12 gives each launch its own channel and token.
+        launcher::launch(
+            subset,
+            self.report_tx.clone(),
+            Arc::new(AtomicBool::new(false)),
+        );
     }
 
     fn launch_blocker(&self) -> Option<&'static str> {
@@ -1140,7 +1149,7 @@ fn view_card(ui: &mut egui::Ui, view: &View, selected: bool) -> egui::Response {
 fn status_chip(ui: &mut egui::Ui, index: usize, state: &ZoneState) {
     let p = theme::palette(ui.ctx());
     let (glyph, tone) = match state {
-        ZoneState::Pending => ("…", Tone::Muted),
+        ZoneState::Waiting | ZoneState::Placing => ("…", Tone::Muted),
         ZoneState::Failed(_) => ("!", Tone::Danger),
         _ => ("✓", Tone::Ok),
     };
@@ -1314,7 +1323,16 @@ impl Dashboard {
                     .filter(|run| run.view == self.selected_view)
                 {
                     self.canvas.status = (0..run.states.len())
-                        .map(|index| run.badge(index))
+                        .map(|index| {
+                            run.state(index).map(|state| {
+                                let tone = if matches!(state, ZoneState::Failed(_)) {
+                                    Tone::Danger
+                                } else {
+                                    Tone::Muted
+                                };
+                                (launch_run::describe(state), tone)
+                            })
+                        })
                         .collect();
                 } else {
                     self.canvas.status.clear();
