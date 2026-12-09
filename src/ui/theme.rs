@@ -38,8 +38,14 @@ pub struct Palette {
     pub focus_ring: Color32,
 }
 
+/// A token as a color. Translucent tokens are premultiplied in gamma space, which is how egui
+/// blends and how CSS `rgba()` reads (`from_rgba_unmultiplied` premultiplies linearly: too strong).
 fn rgba(c: [u8; 4]) -> Color32 {
-    Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3])
+    if c[3] == 255 {
+        Color32::from_rgb(c[0], c[1], c[2])
+    } else {
+        Color32::from_rgb(c[0], c[1], c[2]).gamma_multiply(f32::from(c[3]) / 255.0)
+    }
 }
 
 /// Builds a palette from one token module (`dark` or `light` share their constant names).
@@ -441,8 +447,7 @@ pub fn pulse(time: f64, motion: Motion) -> f32 {
 
 /// The accent at the pulse's opacity.
 pub fn pulse_fill(p: &Palette, time: f64, motion: Motion) -> Color32 {
-    let alpha = (pulse(time, motion) * 255.0).round() as u8;
-    Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), alpha)
+    p.accent.gamma_multiply(pulse(time, motion))
 }
 
 // ---- Building blocks ----
@@ -719,8 +724,12 @@ pub fn number_field(ui: &mut Ui, drag: egui::DragValue<'_>) -> Response {
             .max_rect(rect.shrink2(Vec2::new(10.0, 0.0)))
             .layout(Layout::left_to_right(Align::Center)),
     );
+    // The text lives inside the frame whatever the width: no padding, clipped, sized to the slot.
+    inner.set_clip_rect(rect.shrink2(Vec2::new(4.0, 0.0)).intersect(ui.clip_rect()));
     let style = inner.style_mut();
     style.override_font_id = Some(Role::Mono.font());
+    style.spacing.button_padding = Vec2::ZERO;
+    style.spacing.interact_size.x = 0.0;
     let widgets = &mut style.visuals.widgets;
     for state in [
         &mut widgets.inactive,
@@ -733,7 +742,8 @@ pub fn number_field(ui: &mut Ui, drag: egui::DragValue<'_>) -> Response {
         state.bg_stroke = Stroke::NONE;
         state.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
     }
-    let response = inner.add(drag);
+    let size = inner.available_size();
+    let response = inner.add_sized(size, drag);
     finish_field(ui, rect, slot, &response);
     response
 }
@@ -755,7 +765,7 @@ pub fn hotkey_chip(ui: &mut Ui, parts: &[String]) -> Response {
         .corner_radius(3)
         .inner_margin(Margin::symmetric(6, 2))
         .show(ui, |ui| {
-            ui.label(text(Role::Caption, parts.join(" ")).color(p.text_muted));
+            ui.label(text(Role::Mono, parts.join(" ")).color(p.text_muted));
         })
         .response
 }
@@ -1063,6 +1073,91 @@ mod tests {
         assert_eq!(pulse(0.2, Motion::REDUCED), 0.12);
         let fill = pulse_fill(&dark(), 0.2, Motion::REDUCED);
         assert_eq!(fill.a(), (0.12_f32 * 255.0).round() as u8);
+    }
+
+    /// egui's blend: premultiplied source over an opaque destination, per channel.
+    fn blend(src: Color32, dst: Color32) -> [i32; 3] {
+        let k = 1.0 - f32::from(src.a()) / 255.0;
+        let ch = |s: u8, d: u8| (f32::from(s) + f32::from(d) * k).round() as i32;
+        [
+            ch(src.r(), dst.r()),
+            ch(src.g(), dst.g()),
+            ch(src.b(), dst.b()),
+        ]
+    }
+
+    fn assert_blends_like_css(soft: Color32, opaque: [u8; 4], alpha: f32, ground: Color32) {
+        let want = mix(
+            ground,
+            Color32::from_rgb(opaque[0], opaque[1], opaque[2]),
+            alpha,
+        );
+        let got = blend(soft, ground);
+        for (g, w) in got.iter().zip([want.r(), want.g(), want.b()]) {
+            assert!((g - i32::from(w)).abs() <= 2, "{got:?} vs {want:?}");
+        }
+    }
+
+    #[test]
+    fn soft_roles_blend_like_css() {
+        use tokens::{dark as d, light as l};
+        for (p, soft) in [
+            (
+                dark(),
+                [
+                    (d::ACCENT_SOFT, dark().accent_soft),
+                    (d::STATUS_OK_SOFT, dark().status_ok_soft),
+                    (d::STATUS_ERROR_SOFT, dark().status_error_soft),
+                ],
+            ),
+            (
+                light(),
+                [
+                    (l::ACCENT_SOFT, light().accent_soft),
+                    (l::STATUS_OK_SOFT, light().status_ok_soft),
+                    (l::STATUS_ERROR_SOFT, light().status_error_soft),
+                ],
+            ),
+        ] {
+            for (token, color) in soft {
+                let alpha = f32::from(token[3]) / 255.0;
+                for ground in [p.bg_base, p.bg_surface] {
+                    assert_blends_like_css(color, token, alpha, ground);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn number_field_stays_inside_its_frame() {
+        let mut value = 1.0_f64;
+        let mut seen = None;
+        let mut harness = ui_harness(|ui| {
+            let outer = ui.max_rect();
+            ui.set_max_width(52.0);
+            let r = number_field(
+                ui,
+                egui::DragValue::new(&mut value)
+                    .custom_formatter(|v, _| format!("{:.0} %", v * 100.0)),
+            );
+            seen = Some((outer.min, r.rect));
+        });
+        harness.run_steps(2);
+        drop(harness);
+        let (origin, rect) = seen.unwrap();
+        assert!(rect.min.x >= origin.x && rect.width() <= 52.0, "{rect:?}");
+    }
+
+    #[test]
+    fn pulse_fill_blends_like_css() {
+        for p in [dark(), light()] {
+            for (time, motion) in [(0.0, Motion::REDUCED), (0.2, Motion::FULL)] {
+                let alpha = pulse(time, motion);
+                let fill = pulse_fill(&p, time, motion);
+                let accent = [p.accent.r(), p.accent.g(), p.accent.b(), 255];
+                assert_blends_like_css(fill, accent, alpha, p.bg_base);
+            }
+        }
     }
 
     #[test]

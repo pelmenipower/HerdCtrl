@@ -141,16 +141,16 @@ pub fn show(
     let width = anchor.width().clamp(320.0, 480.0);
     let area = egui::Area::new(egui::Id::new("command-palette"))
         .order(egui::Order::Foreground)
-        .fixed_pos(anchor.left_bottom() + Vec2::new(0.0, 4.0))
+        .fixed_pos(anchor.left_bottom() + Vec2::new(0.0, theme::tokens::SPACE[1]))
         .show(ctx, |ui| {
             egui::Frame::NONE
                 .fill(p.bg_surface)
                 .stroke(egui::Stroke::new(1.0_f32, p.border_subtle))
-                .corner_radius(6)
-                .inner_margin(egui::Margin::same(8))
+                .corner_radius(theme::tokens::RADIUS_PANEL)
+                .inner_margin(egui::Margin::same(theme::tokens::SPACE[3] as i8))
                 .show(ui, |ui| {
                     ui.set_width(width - 16.0);
-                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.spacing_mut().item_spacing.y = theme::tokens::SPACE[1];
                     let before = palette.query.clone();
                     let field = theme::text_field(ui, &mut palette.query, "Search actions…", false);
                     if palette.focus_pending {
@@ -222,7 +222,16 @@ fn row(
         ui.scroll_to_rect(rect, None);
     }
     if highlighted || (enabled && response.hovered()) {
-        ui.painter().rect_filled(rect, 4.0, p.bg_raised);
+        ui.painter()
+            .rect_filled(rect, theme::tokens::RADIUS_CONTROL, p.bg_raised);
+        if highlighted {
+            // Gold mark on the left: the highlight does not rest on the chips' ground alone.
+            ui.painter().rect_filled(
+                Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())),
+                theme::tokens::RADIUS_CONTROL,
+                p.accent,
+            );
+        }
     }
     let inner = rect.shrink2(Vec2::new(8.0, 0.0));
     let mut left = ui.new_child(

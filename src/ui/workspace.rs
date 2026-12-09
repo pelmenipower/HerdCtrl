@@ -109,7 +109,7 @@ pub fn title_row(ui: &mut Ui, model: TitleModel) -> TitleOutput {
         out.changed |= response.changed();
         out.changed |= hotkey_input::show(ui, model.recorder, model.hotkey);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.spacing_mut().item_spacing.x = theme::tokens::SPACE[3];
             more_menu(ui, &mut out.actions);
             let identify = if model.identifying {
                 "Hide numbers"
@@ -187,7 +187,7 @@ pub fn hints(ui: &mut Ui, hints: &[Hint]) -> Vec<Action> {
     let mut actions = Vec::new();
     for hint in hints {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.spacing_mut().item_spacing.x = theme::tokens::SPACE[3];
             Icon::Warning.ui(ui, 14.0, p.text_muted);
             ui.label(theme::text(Role::Body, hint_text(hint)).color(p.text_muted));
             if let Hint::MissingDisplay { zones, .. } = hint {
@@ -207,11 +207,11 @@ pub fn empty_zones(ui: &mut Ui) -> Vec<Action> {
     let p = theme::palette(ui.ctx());
     let mut actions = Vec::new();
     ui.vertical_centered(|ui| {
-        ui.add_space(24.0);
+        ui.add_space(theme::tokens::SPACE[7]);
         Icon::DrawZone.ui(ui, tokens::ICON_LARGE, p.text_muted);
-        ui.add_space(8.0);
+        ui.add_space(theme::tokens::SPACE[3]);
         ui.label(theme::text(Role::Body, "Draw a zone on a display to start.").color(p.text_muted));
-        ui.add_space(8.0);
+        ui.add_space(theme::tokens::SPACE[3]);
         if theme::secondary_button(ui, Some(Icon::DrawZone), "Draw zone", true).clicked() {
             actions.push(Action::DrawZone);
         }
@@ -235,7 +235,7 @@ pub fn first_run(ui: &mut Ui, model: &FirstRunModel) -> Vec<Action> {
                 ui.with_layout(Layout::top_down(Align::Min), |ui| {
                     ui.spacing_mut().item_spacing.y = 12.0;
                     ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 4.0;
+                        ui.spacing_mut().item_spacing.y = theme::tokens::SPACE[1];
                         ui.label(
                             theme::text(Role::Title, "Create your first workspace")
                                 .color(p.text_primary),

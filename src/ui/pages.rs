@@ -26,7 +26,7 @@ pub struct SettingsModel<'a> {
 
 const MARGIN: f32 = 24.0;
 const SNAP_TOOLTIP: &str =
-    "Dock to monitor edges, halves, thirds, quarters and neighbouring zones without overlap";
+    "Dock to display edges, halves, thirds, quarters and neighbouring zones without overlap";
 const AUTOSTART_TOOLTIP: &str = "Start the tray, and with it the hotkeys, when you log in";
 
 /// Page body: `bg_base` over the whole area, 24 px margin, vertical scrolling.

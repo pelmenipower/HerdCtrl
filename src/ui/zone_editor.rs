@@ -209,27 +209,31 @@ pub fn edit(ui: &mut egui::Ui, model: EditorModel) -> Outcome {
             .map(|value| value / 100.0)
     };
     let current_bounds = *bounds;
-    ui.columns(4, |columns| {
-        let bounds_now = current_bounds;
-        let fields: [(&str, &mut f32, std::ops::RangeInclusive<f32>); 4] = [
-            ("X", &mut bounds.x, 0.0..=1.0 - bounds_now.width),
-            ("Y", &mut bounds.y, 0.0..=1.0 - bounds_now.height),
-            ("W", &mut bounds.width, 0.01..=1.0 - bounds_now.x),
-            ("H", &mut bounds.height, 0.01..=1.0 - bounds_now.y),
-        ];
-        for (column, (label, value, range)) in columns.iter_mut().zip(fields) {
-            column.label(theme::text(Role::Caption, label).color(p.text_muted));
-            outcome.changed |= theme::number_field(
-                column,
-                egui::DragValue::new(value)
-                    .range(range)
-                    .speed(0.005)
-                    .custom_formatter(percent)
-                    .custom_parser(parse),
-            )
-            .changed();
-        }
-    });
+    let bounds_now = current_bounds;
+    let mut fields: Vec<(&str, &mut f32, std::ops::RangeInclusive<f32>)> = vec![
+        ("X", &mut bounds.x, 0.0..=1.0 - bounds_now.width),
+        ("Y", &mut bounds.y, 0.0..=1.0 - bounds_now.height),
+        ("W", &mut bounds.width, 0.01..=1.0 - bounds_now.x),
+        ("H", &mut bounds.height, 0.01..=1.0 - bounds_now.y),
+    ];
+    // Two rows of two: X Y, then W H.
+    for _ in 0..2 {
+        let row: Vec<_> = fields.drain(..2).collect();
+        ui.columns(2, |columns| {
+            for (column, (label, value, range)) in columns.iter_mut().zip(row) {
+                column.label(theme::text(Role::Caption, label).color(p.text_muted));
+                outcome.changed |= theme::number_field(
+                    column,
+                    egui::DragValue::new(value)
+                        .range(range)
+                        .speed(0.005)
+                        .custom_formatter(percent)
+                        .custom_parser(parse),
+                )
+                .changed();
+            }
+        });
+    }
     if let Some((_, monitor)) = current {
         let (x, y, width, height) = zone.bounds.pixels(monitor);
         ui.label(
@@ -419,6 +423,24 @@ mod tests {
         assert!(harness.query_by_label("0, 0 · 960 × 1200 px").is_some());
         assert!(harness.query_by_label("Delete zone…").is_some());
         assert!(harness.query_by_label("Close").is_none());
+    }
+
+    #[test]
+    fn geometry_is_a_two_by_two_grid_inside_the_panel() {
+        let harness = harness(fixture(None, Vec::new()));
+        let boxes: Vec<_> = harness
+            .get_all_by_role(egui::accesskit::Role::SpinButton)
+            .take(4)
+            .map(|n| n.bounding_box().unwrap())
+            .collect();
+        assert_eq!(boxes.len(), 4);
+        for b in &boxes {
+            assert!(b.x0 >= 0.0 && b.x1 <= 300.0, "{b:?}");
+        }
+        assert!(boxes[0].x1 <= boxes[1].x0, "X and Y side by side");
+        assert!(boxes[2].x1 <= boxes[3].x0, "W and H side by side");
+        assert_eq!(boxes[0].x0, boxes[2].x0, "columns line up");
+        assert!(boxes[2].y0 > boxes[0].y1, "second row below the first");
     }
 
     #[test]

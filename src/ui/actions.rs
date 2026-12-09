@@ -81,6 +81,7 @@ impl Action {
                 None => "Launch".into(),
             },
             Self::Abort => "Abort launch".into(),
+            Self::RetryFailed if s.failed == 0 => "Retry failed".into(),
             Self::RetryFailed => format!("Retry {} failed", s.failed),
             Self::Save => "Save".into(),
             Self::NewWorkspace => "New workspace".into(),
@@ -403,6 +404,8 @@ mod tests {
         assert_eq!(Action::DrawZone.label(&s), "Stop drawing");
         assert_eq!(Action::ToggleEventLog.label(&s), "Hide event log");
         assert_eq!(Action::RetryFailed.label(&s), "Retry 3 failed");
+        s.failed = 0;
+        assert_eq!(Action::RetryFailed.label(&s), "Retry failed");
     }
 
     #[test]

@@ -1,6 +1,7 @@
 use super::*;
 use crate::core::config::{Config, View};
 use crate::core::monitor::Monitor;
+use crate::ui::theme;
 use egui::{Event, Pos2, Vec2};
 use std::time::Duration;
 
@@ -17,6 +18,7 @@ struct Editor {
     monitors: Vec<Monitor>,
     reorder: bool,
     delete: Option<usize>,
+    height: f32,
 }
 
 impl Editor {
@@ -45,6 +47,7 @@ impl Editor {
             monitors: Vec::new(),
             reorder: true,
             delete: None,
+            height: 400.0,
         };
         crate::ui::theme::install(&editor.context);
         editor.frame(Vec::new());
@@ -58,7 +61,7 @@ impl Editor {
             egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(
                     Pos2::ZERO,
-                    Vec2::new(self.width, 400.0),
+                    Vec2::new(self.width, self.height),
                 )),
                 time: Some(self.time),
                 events,
@@ -319,4 +322,53 @@ fn display_cell_numbers_connected_displays_and_flags_missing_ones() {
     let monitors = [monitor("HDMI-1"), monitor("DP-5")];
     assert_eq!(display_label(&zone, &monitors), Some("2 · DP-5".into()));
     assert_eq!(display_label(&zone, &monitors[..1]), None);
+}
+
+#[test]
+fn rows_scroll_when_the_table_is_shorter_than_its_rows() {
+    let mut editor = Editor::new(800.0);
+    let template = serde_json::to_value(&editor.zones[0]).unwrap();
+    editor.zones = (0..10)
+        .map(|_| serde_json::from_value(template.clone()).unwrap())
+        .collect();
+    editor.height = 200.0;
+    editor.selected = Some(0);
+    editor.frame(Vec::new());
+    editor.frame(Vec::new());
+    assert!(editor.rects[9].top() >= 200.0, "row 10 starts out of view");
+    // Selecting the last row scrolls it into the visible table.
+    editor.selected = Some(9);
+    for _ in 0..60 {
+        editor.frame(Vec::new());
+    }
+    assert!(
+        editor.rects[9].bottom() <= 200.0 + 1.0,
+        "{:?}",
+        editor.rects[9]
+    );
+    let center = editor.rects[9].center();
+    editor.selected = None;
+    editor.pointer(center, Some(true));
+    editor.pointer(center, Some(false));
+    assert_eq!(editor.selected, Some(9));
+}
+
+#[test]
+fn placing_text_reads_on_the_ground_in_every_state_and_theme() {
+    let states = [
+        ZoneState::Waiting,
+        ZoneState::Placing,
+        ZoneState::Placed {
+            reused: false,
+            after: Duration::ZERO,
+        },
+        ZoneState::Failed("x".into()),
+    ];
+    for p in [theme::dark(), theme::light()] {
+        for state in &states {
+            let shown = theme::status_text(&p, status_color(&p, state));
+            assert!(theme::contrast(shown, p.bg_base) >= 4.5, "{}", state.word());
+        }
+        assert_eq!(status_color(&p, &ZoneState::Placing), p.status_run);
+    }
 }

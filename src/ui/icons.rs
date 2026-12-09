@@ -59,7 +59,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    #[allow(dead_code)]
+    #[cfg_attr(not(test), allow(dead_code))]
     pub const ALL: [Icon; 48] = [
         Icon::AlignEdges,
         Icon::Check,
@@ -112,7 +112,7 @@ impl Icon {
     ];
 
     /// File stem in `assets/icons`, e.g. `align-edges`.
-    #[allow(dead_code)]
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn name(self) -> &'static str {
         match self {
             Icon::AlignEdges => "align-edges",
@@ -1003,7 +1003,7 @@ mod tests {
         // Stroke of 1.5 viewBox units at scale 2 is 3 px; half of it may reach over the edge.
         let tol = STROKE_WIDTH + 0.05;
         for icon in Icon::ALL {
-            let shapes = icon.shapes(rect, Color32::WHITE);
+            let shapes = icon.shapes(rect, crate::ui::theme::dark().text_primary);
             assert!(!shapes.is_empty(), "{}", icon.name());
             for s in shapes {
                 let b = s.visual_bounding_rect();
@@ -1021,7 +1021,7 @@ mod tests {
         let ctx = eframe::egui::Context::default();
         let out = ctx.run(Default::default(), |ctx| {
             eframe::egui::CentralPanel::default().show(ctx, |ui| {
-                Icon::Stop.ui(ui, 16.0, Color32::WHITE);
+                Icon::Stop.ui(ui, 16.0, crate::ui::theme::dark().text_primary);
             });
         });
         let has_icon_shape = out

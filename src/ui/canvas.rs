@@ -11,7 +11,7 @@ use eframe::egui::{
     self, Align2, Color32, EventFilter, Key, Modifiers, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Vec2, WidgetInfo, WidgetType,
 };
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 mod docking;
 #[cfg(test)]
@@ -183,7 +183,8 @@ impl Canvas {
         selected: &mut Option<usize>,
     ) -> bool {
         let p = theme::palette(ui.ctx());
-        let height = (ui.available_height() - 4.0).clamp(240.0, 900.0);
+        // Never taller than the space left, so the map cannot paint over the launch sequence.
+        let height = (ui.available_height() - 4.0).clamp(120.0, 900.0);
         let (area, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
         self.sizes.clear();
@@ -317,19 +318,28 @@ impl Canvas {
             }
             // Captions live outside the editable screen, in a dedicated row gutter.
             let caption = monitor_caption(screen);
-            ui.painter().with_clip_rect(caption).text(
-                caption.left_center(),
-                Align2::LEFT_CENTER,
-                format!(
-                    "{} · {} · {} × {}",
-                    number + 1,
-                    monitor.name,
-                    monitor.width,
-                    monitor.height
-                ),
-                Role::Caption.font(),
-                p.text_muted,
+            let label = monitor_label(
+                number + 1,
+                &monitor.name,
+                monitor.width,
+                monitor.height,
+                caption.width(),
+                |text| {
+                    ui.painter()
+                        .layout_no_wrap(text.into(), Role::Caption.font(), p.text_muted)
+                        .size()
+                        .x
+                },
             );
+            ui.painter()
+                .with_clip_rect(caption.intersect(ui.clip_rect()))
+                .text(
+                    caption.left_center(),
+                    Align2::LEFT_CENTER,
+                    label,
+                    Role::Caption.font(),
+                    p.text_muted,
+                );
             ui.interact(
                 caption,
                 ui.id().with((&monitor.name, "caption")),
@@ -622,18 +632,18 @@ impl Canvas {
                     self.feedback = None;
                     ui.painter().rect_stroke(
                         *rect,
-                        4.0,
+                        tokens::RADIUS_CONTROL,
                         Stroke::new(2.0_f32, p.accent),
                         StrokeKind::Outside,
                     );
                 } else {
                     self.feedback = Some(
-                        "No free space on this monitor. The zone stays at its last valid position."
+                        "No free space on this display. The zone stays at its last valid position."
                             .into(),
                     );
                     ui.painter().rect_stroke(
                         *rect,
-                        4.0,
+                        tokens::RADIUS_CONTROL,
                         Stroke::new(2.0_f32, p.status_error),
                         StrokeKind::Outside,
                     );
@@ -809,10 +819,13 @@ fn preview_screens(area: Rect, monitors: &[Monitor]) -> Vec<(&Monitor, Rect)> {
     rows.dedup();
     let gap = 22.0_f32;
     let extra = gap * (rows.len() - 1) as f32;
-    let factor = ((area.width() - 44.0).max(1.0) / (max_x - min_x))
-        .min((area.height() - 64.0 - extra).max(1.0) / (max_y - min_y));
+    // The top row's caption needs 18 px above it and a 4 px breath below the last row.
+    let (above, below) = (18.0_f32, 4.0_f32);
+    let factor = ((area.width() - 8.0).max(1.0) / (max_x - min_x))
+        .min((area.height() - above - below - extra).max(1.0) / (max_y - min_y));
     let origin = area.center()
-        - (Vec2::new(max_x - min_x, max_y - min_y) * factor + Vec2::new(0.0, extra)) / 2.0;
+        - (Vec2::new(max_x - min_x, max_y - min_y) * factor + Vec2::new(0.0, extra)) / 2.0
+        + Vec2::new(0.0, (above - below) / 2.0);
     monitors
         .iter()
         .map(|monitor| {
@@ -980,7 +993,10 @@ fn paint_zone(
         ui.painter()
             .rect_stroke(card, tokens::RADIUS_ZONE, stroke, StrokeKind::Inside);
     }
-    let painter = ui.painter().with_clip_rect(card.shrink(2.0));
+    let painter = ui
+        .painter()
+        .with_clip_rect(card.shrink(2.0).intersect(ui.clip_rect()));
+    let inner_width = (card.width() - 16.0).max(0.0);
     let number = painter.text(
         Pos2::new(card.left() + 8.0, card.top() + 16.0),
         Align2::LEFT_CENTER,
@@ -989,16 +1005,23 @@ fn paint_zone(
         p.text_muted,
     );
     let configured = zone.application.is_some() || !zone.command.trim().is_empty();
-    painter.text(
-        Pos2::new(number.right() + 8.0, card.top() + 16.0),
-        Align2::LEFT_CENTER,
+    let title_color = if configured {
+        p.text_primary
+    } else {
+        p.text_muted
+    };
+    let title_x = number.right() + 8.0;
+    let title = truncated(
+        &painter,
         zone_title(zone),
         Role::Strong.font(),
-        if configured {
-            p.text_primary
-        } else {
-            p.text_muted
-        },
+        title_color,
+        card.right() - 8.0 - title_x,
+    );
+    painter.galley(
+        Pos2::new(title_x, card.top() + 16.0 - title.size().y / 2.0),
+        title,
+        title_color,
     );
     let detail = if !zone.terminal_command.trim().is_empty() {
         format!("$ {}", zone.terminal_command.trim())
@@ -1007,17 +1030,40 @@ fn paint_zone(
     } else {
         String::new()
     };
+    let mut free_top = card.top() + 28.0;
     if !detail.is_empty() {
-        painter.text(
-            Pos2::new(card.left() + 8.0, card.top() + 34.0),
-            Align2::LEFT_CENTER,
-            detail,
+        let galley = truncated(
+            &painter,
+            &detail,
             Role::Mono.font(),
             p.text_muted,
+            inner_width,
         );
+        painter.galley(
+            Pos2::new(card.left() + 8.0, card.top() + 34.0 - galley.size().y / 2.0),
+            galley,
+            p.text_muted,
+        );
+        free_top = card.top() + 42.0;
     }
     let bottom = card.bottom() - 12.0;
-    if let Some(caption) = &look.caption {
+    let icon_width = match &look.caption {
+        Some(caption) if caption.icon.is_some() => 20.0,
+        _ => 0.0,
+    };
+    let caption_galley = look.caption.as_ref().map(|caption| {
+        truncated(
+            &painter,
+            &caption.text,
+            Role::Caption.font(),
+            caption.color,
+            inner_width - icon_width,
+        )
+    });
+    let caption_width = caption_galley
+        .as_ref()
+        .map_or(0.0, |galley| galley.size().x + icon_width);
+    if let (Some(caption), Some(galley)) = (&look.caption, caption_galley) {
         let mut x = card.left() + 8.0;
         if let Some(icon) = caption.icon {
             icon.paint(
@@ -1025,25 +1071,67 @@ fn paint_zone(
                 Rect::from_center_size(Pos2::new(x + 7.0, bottom), Vec2::splat(14.0)),
                 caption.color,
             );
-            x += 20.0;
+            x += icon_width;
         }
-        painter.text(
-            Pos2::new(x, bottom),
-            Align2::LEFT_CENTER,
-            &caption.text,
-            Role::Caption.font(),
+        painter.galley(
+            Pos2::new(x, bottom - galley.size().y / 2.0),
+            galley,
             caption.color,
         );
     }
     if let Some(text) = dimensions {
-        painter.text(
-            Pos2::new(card.right() - 8.0, bottom),
-            Align2::RIGHT_CENTER,
-            text,
-            Role::Caption.font(),
-            p.text_muted,
-        );
+        let galley = painter.layout_no_wrap(text, Role::Caption.font(), p.text_muted);
+        let width = galley.size().x;
+        // Beside the caption if both fit, else one line up, else not at all (the inspector has them).
+        let y = if caption_width + width + 24.0 <= card.width() {
+            Some(bottom)
+        } else if width <= inner_width && bottom - 16.0 - galley.size().y / 2.0 >= free_top {
+            Some(bottom - 16.0)
+        } else {
+            None
+        };
+        if let Some(y) = y {
+            painter.galley(
+                Pos2::new(card.right() - 8.0 - width, y - galley.size().y / 2.0),
+                galley,
+                p.text_muted,
+            );
+        }
     }
+}
+
+/// Text cut to `width` with an ellipsis ("…") instead of a hard clip.
+fn truncated(
+    painter: &egui::Painter,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+    width: f32,
+) -> Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(1.0));
+    painter.layout_job(job)
+}
+
+/// The monitor caption in the longest of three forms that fits `available`.
+fn monitor_label(
+    number: usize,
+    name: &str,
+    width: u32,
+    height: u32,
+    available: f32,
+    measure: impl Fn(&str) -> f32,
+) -> String {
+    let forms = [
+        format!("{number} · {name} · {width} × {height}"),
+        format!("{number} · {name}"),
+        number.to_string(),
+    ];
+    let last = forms[2].clone();
+    forms
+        .into_iter()
+        .find(|form| measure(form) <= available)
+        .unwrap_or(last)
 }
 
 fn monitor_caption(screen: Rect) -> Rect {

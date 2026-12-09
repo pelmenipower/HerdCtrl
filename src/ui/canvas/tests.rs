@@ -157,10 +157,9 @@ fn drawing_outside_monitor_clamps_the_finished_zone() {
 #[test]
 fn imprecise_adjacent_draws_dock_without_overlap_and_resize_cannot_cross_neighbour() {
     let mut editor = Editor::new();
-    let left = 281.33334;
-    let top = 40.0;
-    let width = 437.33334;
-    let height = 246.0;
+    let area = Rect::from_min_size(Pos2::new(8.0, 8.0), Vec2::new(984.0, 310.0));
+    let screen = preview_screens(area, &editor.monitors)[0].1;
+    let (left, top, width, height) = (screen.left(), screen.top(), screen.width(), screen.height());
     editor.canvas.drawing = true;
     editor.frame(Vec::new());
     editor.pointer(left + 2.0, top + 2.0, Some(true));
@@ -295,22 +294,13 @@ impl Editor {
     }
 
     fn screen(&self, name: &str) -> Rect {
-        // Fixed 1000x600 test surface: canvas is 984x310 at (8,8).
-        // Desktop extents are (-1920,-1080)..(2560,2000).
-        let factor = 224.0 / 3080.0;
-        let origin = Pos2::new(500.0, 163.0)
-            - (Vec2::new(4480.0, 3080.0) * factor + Vec2::new(0.0, 22.0)) / 2.0;
-        let monitor = self
-            .monitors
-            .iter()
-            .find(|monitor| monitor.name == name)
-            .unwrap();
-        Rect::from_min_size(
-            origin
-                + Vec2::new((monitor.x + 1920) as f32, (monitor.y + 1080) as f32) * factor
-                + Vec2::new(0.0, if monitor.y == 800 { 22.0 } else { 0.0 }),
-            Vec2::new(monitor.width as f32, monitor.height as f32) * factor,
-        )
+        // Fixed 1000x600 test surface: the canvas is 984x310 at (8,8).
+        let area = Rect::from_min_size(Pos2::new(8.0, 8.0), Vec2::new(984.0, 310.0));
+        preview_screens(area, &self.monitors)
+            .into_iter()
+            .find(|(monitor, _)| monitor.name == name)
+            .unwrap()
+            .1
     }
 
     fn transfer(&mut self, source: &str, target: &str) {
@@ -478,6 +468,51 @@ fn monitor_captions_have_separate_space_without_distorting_screens() {
         );
         assert_eq!(full_zone, *screen);
     }
+}
+
+#[test]
+fn monitor_label_steps_down_until_it_fits() {
+    let measure = |text: &str| text.chars().count() as f32 * 6.0;
+    assert_eq!(
+        monitor_label(2, "DP-5", 1920, 1200, 500.0, measure),
+        "2 · DP-5 · 1920 × 1200"
+    );
+    assert_eq!(
+        monitor_label(2, "DP-5", 1920, 1200, 100.0, measure),
+        "2 · DP-5"
+    );
+    assert_eq!(monitor_label(2, "DP-5", 1920, 1200, 20.0, measure), "2");
+    assert_eq!(monitor_label(2, "DP-5", 1920, 1200, 1.0, measure), "2");
+}
+
+#[test]
+fn preview_uses_the_height() {
+    let monitor = |name: &str, y: i32| Monitor {
+        name: name.into(),
+        x: 0,
+        y,
+        width: 1920,
+        height: 1080,
+        scale: 1.0,
+        work_area: None,
+    };
+    let monitors = [monitor("Top", 0), monitor("Bottom", 1080)];
+    let area = Rect::from_min_size(Pos2::new(8.0, 8.0), Vec2::new(984.0, 400.0));
+    let screens = preview_screens(area, &monitors);
+    let top = screens
+        .iter()
+        .map(|(_, r)| r.top())
+        .fold(f32::MAX, f32::min)
+        - 18.0;
+    let bottom = screens
+        .iter()
+        .map(|(_, r)| r.bottom())
+        .fold(f32::MIN, f32::max);
+    assert!(area.contains_rect(Rect::from_min_max(
+        Pos2::new(area.left(), top),
+        Pos2::new(area.right(), bottom)
+    )));
+    assert!(bottom - top >= 0.9 * area.height(), "{}", bottom - top);
 }
 
 fn bounds(x: f32, y: f32, width: f32, height: f32) -> Bounds {

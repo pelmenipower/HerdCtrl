@@ -138,7 +138,7 @@ Englisch, kurz, Verben zuerst. Keine Ausrufezeichen, kein „Successfully“; Er
 | Navigation | Eintrag heißt „Displays“ (Icon `monitors`), nicht „Monitors“ | `DESIGN.md` §9 legt „Display“ fest (R1) |
 | Disabled 40 % | nur in den eigenen Bausteinen; egui-Standardwidgets bleiben bei 50 % | egui hat den Wert fest (R5) |
 | Statustext hell | `status_text` fällt auf `text_primary` zurück | Kontrast unter 4,5 : 1 (B7) |
-| Soft-Farben | Alpha-Werte stehen wie im Kit in `tokens.rs`; helle Variante 12 bzw. 20 % | Auf hellem Grund sind 10 bis 12 % kaum zu sehen; dazu `STATUS_ERROR_SOFT` als ergänzte Rolle |
+| Soft-Farben | Alpha-Werte stehen wie im Kit in `tokens.rs`; helle Variante 12 bzw. 20 % | Auf hellem Grund sind 10 bis 12 % kaum zu sehen; dazu `STATUS_ERROR_SOFT` als ergänzte Rolle. Durchscheinende Tokens werden im Gamma-Raum vormultipliziert (`Color32::gamma_multiply`, nie `from_rgba_unmultiplied`, das linear vormultipliziert und dreimal zu kräftig malt); so mischen sie wie CSS-`rgba()` auf jedem Grund. Der Test `soft_roles_blend_like_css` prüft das |
 | Zeilenhöhe | angenähert über egui-Metriken | egui kennt keine relative Zeilenhöhe je Text |
 | Zonenzahl, Zonennummer | Mono 12 statt Caption 11 auf `bg_raised` | `text_muted` nie unter 12 px auf `bg_raised` (K15) |
 | Resize | an allen vier Ecken | Griffe ohne Funktion wären irreführend (R2) |
