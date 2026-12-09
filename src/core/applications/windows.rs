@@ -1,4 +1,6 @@
-//! Windows application discovery from Start menu shortcuts (`.lnk`).
+//! Windows application discovery from Start menu shortcuts (`.lnk`) and packaged apps (Apps folder).
+mod apps_folder;
+
 use super::{Application, InstalledApp, Start};
 use crate::os::windows::{wide, ComGuard};
 use std::{
@@ -22,14 +24,13 @@ const NO_TERMINAL: &str =
     "No default terminal is available. Choose a terminal application for this zone.";
 const INFO_LEN: usize = 1024;
 
-/// Blocking (file system, COM on Windows): worker threads only.
+/// Start menu shortcuts and packaged apps, sorted. Blocking (file system, COM): workers only.
 pub fn discover() -> Vec<InstalledApp> {
     discover_with(true)
 }
 
 /// Like `discover`; `packaged == false` skips the Apps folder.
 pub fn discover_with(packaged: bool) -> Vec<InstalledApp> {
-    let _ = packaged; // W1 placeholder: T3 adds the Apps folder.
     let programs = |base: &str| {
         std::env::var_os(base)
             .filter(|value| !value.is_empty())
@@ -40,7 +41,17 @@ pub fn discover_with(packaged: bool) -> Vec<InstalledApp> {
         .into_iter()
         .filter_map(programs)
         .collect();
-    discover_in(&roots)
+    let mut apps = discover_in(&roots);
+    if packaged {
+        apps.extend(apps_folder::discover());
+        sort(&mut apps);
+    }
+    apps
+}
+
+/// Sorted by lower-case name, then id.
+fn sort(apps: &mut [InstalledApp]) {
+    apps.sort_by_cached_key(|a| (a.application.name.to_lowercase(), a.application.id.clone()));
 }
 
 /// Shortcuts below `roots` (earlier roots win on the same relative path), sorted like Linux.
@@ -65,7 +76,7 @@ fn discover_in(roots: &[PathBuf]) -> Vec<InstalledApp> {
             }
         }
     }
-    apps.sort_by_cached_key(|a| (a.application.name.to_lowercase(), a.application.id.clone()));
+    sort(&mut apps);
     apps
 }
 

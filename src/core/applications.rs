@@ -21,8 +21,7 @@ pub enum Start {
     /// `argv` through `process::spawn` (every Linux app, Windows Start menu shortcuts).
     Spawn,
     /// A packaged Windows app, activated through the shell by its AppUserModelID; `argv` is empty.
-    #[allow(dead_code)]
-    // W1 only: T3 narrows this to `cfg_attr(not(windows), allow(dead_code))`.
+    #[cfg_attr(not(windows), allow(dead_code))] // Linux never lists packaged apps.
     Activate(String),
 }
 
