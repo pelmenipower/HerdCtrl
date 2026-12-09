@@ -4,6 +4,22 @@ All notable changes to HerdCtrl. Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md).
 
 ## [Unreleased]
 
+### Interface
+
+- New: the editor is rebuilt on the "Command Center in green and gold" design system: header with the Launch button, navigation, a work area with the display map and the launch sequence, an inspector for the selected zone, and a footer. Gold marks action and selection only, green means placed, red means failure. The rules are in `docs/design-system.md`.
+- Changed: "view" is now **workspace** everywhere (interface, tray menu, notifications, error texts, manuals). `layouts.json` keeps the key `views`, so existing layouts load unchanged. The default name is "Workspace n", and monitors are called **displays** in the interface.
+- Changed: IBM Plex Sans Condensed and IBM Plex Mono (SIL OFL 1.1, licenses in `assets/fonts`) replace Inter and JetBrains Mono. New colour palette for the dark and the light theme, and drawn icons instead of symbol characters in text.
+- New: command palette on `Ctrl K`: every action can be found by name, with its shortcut beside it. More shortcuts: `Ctrl S` save, `Ctrl Enter` launch, `Esc` abort or close, `Ctrl N` new workspace, `Ctrl D` draw zone, `Ctrl L` event log, `Ctrl ,` settings, `Ctrl 1…9` select workspace.
+- New: the launch sequence is a table (`#`, Application, Display, Delay, Status). Rows can be dragged and set the start order.
+- New: **Abort** stops the search for windows that are still missing; open zones are reported as aborted. Programs are never closed. The footer summarises the last launch (`6 of 6 placed in 5.0 s`) and offers **Retry n failed**.
+- New: event log (**Show event log**) with timestamps for launches, saves, tray, updates, identify and display errors.
+- New: zones on the map can be used from the keyboard: Tab focuses, arrow keys move by 1 %, `Shift` + arrow resizes, `Alt` skips snapping, `Delete` removes with confirmation.
+- New: six zone states on the map: idle, selected, pending, placing, placed and failed. Resize handles sit on all four corners.
+- New: **Displays** page (backend, extension status, displays with resolution and scale) and **Settings** page (appearance, snapping, start at login, layouts path, version).
+- New: the editor honours the system's reduced-motion setting.
+- Changed: the window opens at 1280 × 800 and shrinks to 960 × 600; below 1100 px the inspector appears as an overlay.
+- Note: the changed GNOME extension text ("Workspace n") takes effect only after reinstalling the extension (`scripts/install-gnome-extension.sh`) and logging in again.
+
 ### Windows
 
 - New: HerdCtrl runs on Windows 10 and 11 (x86_64): editor, tray, global hotkeys, launching and placing windows by process ID. The hotkey key is called **Win**; `Ctrl+Alt+…` is recommended because Windows reserves many Win combinations, and the tray reports taken combinations.

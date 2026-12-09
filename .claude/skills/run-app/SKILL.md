@@ -22,18 +22,20 @@ Immer mit `--locked`. Ändert sich `Cargo.lock`, vorher `cargo fetch`.
 
 ## Stufe 1: Oberfläche ohne Fenster (Standard)
 
-Für fast jede sichtbare Änderung reicht `egui_kittest`. Es zeichnet `Dashboard::ui` mit festen Beispieldaten (vier Monitore, zwei Views, sechs Anwendungen) und ohne Hintergrund-Worker. Es öffnet kein Fenster und bewegt kein Fenster.
+Für fast jede sichtbare Änderung reicht `egui_kittest`. Es zeichnet `Dashboard::ui` mit festen Beispieldaten (vier Displays, zwei Workspaces, sechs Anwendungen) und ohne Hintergrund-Worker. Es öffnet kein Fenster und bewegt kein Fenster.
 
 ```sh
-# Alle Hauptzustände, dunkel und hell -> target/ui-snapshots/*.png
+# Alle Zustände, dunkel und hell -> target/ui-snapshots/*.png
+# (edit, launching, failed, aborted, picker, recording, first-run, update, empty-workspace,
+#  palette-open, log-open, displays, settings, overlay-960, icons)
 cargo test --locked render_ui_snapshots -- --ignored
 # README-/Handbuch-Galerie -> docs/images/screenshot-*.png (überschreibt!)
 cargo test --locked render_docs_screenshots -- --ignored
 ```
 
 - Bilder **immer mit dem Read-Tool ansehen**, bevor du etwas behauptest oder committest. Die Tests vergleichen nichts.
-- Zustände und Beispieldaten stehen in `src/ui/dashboard/snapshots.rs` (`dashboard()`, `launching`, `failed`, `picker`, `recording`, `first_run`). Ein neuer Zustand ist eine neue Funktion und eine `render(...)`-Zeile.
-- Beispieldaten dürfen nichts vom echten Rechner lesen. Werte wie `autostart`, `tray_running` und Monitore setzt die Testfunktion fest.
+- Zustände und Beispieldaten stehen in `src/ui/dashboard/snapshots.rs` (`dashboard()`, `launching`, `failed`, `aborted`, `picker`, `recording`, `first_run`, `update_available`, `empty_workspace`, `palette_open`, `log_open`, `displays`, `settings`, `render_icons`). Ein neuer Zustand ist eine neue Funktion und eine `render(...)`-Zeile.
+- Beispieldaten dürfen nichts vom echten Rechner lesen. Werte wie `autostart`, `tray_running` und Displays setzt die Testfunktion fest.
 - Bedienabläufe mit simulierter Maus und Tastatur stehen in `src/ui/dashboard/interactions.rs` (Harness aus `snapshots::harness`, Knöpfe über `harness.get_by_label(...)`). Sie laufen bei `cargo test` mit und brauchen keine GPU. Speichern in Tests startet keinen Tray (`cfg!(test)`).
 
 ## Stufe 2: Echtes Fenster, isoliert (Linux)
@@ -48,10 +50,10 @@ XDG_CONFIG_HOME=$RUN ./target/release/herdctrl &
 
 Wichtig:
 
-- Isolierte Instanzen immer mit `HERDCTRL_NO_UPDATE_CHECK=1` starten (`XDG_CONFIG_HOME=$RUN HERDCTRL_NO_UPDATE_CHECK=1 ./target/release/herdctrl &`). Sonst fragt der Tray von sich aus bei github.com nach Updates und zeigt womöglich eine Update-Pille oder Benachrichtigung.
+- Isolierte Instanzen immer mit `HERDCTRL_NO_UPDATE_CHECK=1` starten (`XDG_CONFIG_HOME=$RUN HERDCTRL_NO_UPDATE_CHECK=1 ./target/release/herdctrl &`). Sonst fragt der Tray von sich aus bei github.com nach Updates und zeigt womöglich eine Update-Hinweis oder Benachrichtigung.
 - Der Editor startet beim Öffnen **einen eigenen Tray** (`herdctrl --tray`) für diese Konfiguration. Beende beim Aufräumen genau die Prozesse, die du gestartet hast. Den Tray findest du, indem du bei jedem `herdctrl --tray` in `/proc/<pid>/environ` nach `XDG_CONFIG_HOME=$RUN` suchst. Fremde HerdCtrl-Prozesse des Benutzers nie beenden.
 - Unter GNOME besitzt immer nur eine Instanz die Kürzel. Der echte Tray des Benutzers behält sie, die Erweiterung lehnt einen zweiten Besitzer ab. Der isolierte Tray kann dann eine Konflikt-Benachrichtigung zeigen; das ist erwartet.
-- **Keine View starten, die echte Anwendungen betrifft.** Ein Start verschiebt vorhandene Fenster des Benutzers (Browser, Terminals). Zum Testen nur Zonen mit eigenen Befehlen für Wegwerf-Fenster verwenden, zum Beispiel `xterm -T herdctrl-test -e sleep 30`, und nur nach Rückfrage auf dem echten Desktop.
+- **Keinen Workspace starten, der echte Anwendungen betrifft.** Ein Start verschiebt vorhandene Fenster des Benutzers (Browser, Terminals). Zum Testen nur Zonen mit eigenen Befehlen für Wegwerf-Fenster verwenden, zum Beispiel `xterm -T herdctrl-test -e sleep 30`, und nur nach Rückfrage auf dem echten Desktop.
 - Screenshots vom echten Desktop zeigen private Fenster. Unter Wayland gehen sie nur über das Screenshot-Portal mit Bestätigung. Für Doku-Bilder immer Stufe 1 nehmen.
 
 ### Ohne echten Desktop: Xvfb und Openbox
@@ -163,7 +165,7 @@ Beide Skripte brauchen vorher `cargo build --release --locked` (sie nutzen `targ
 
 ### Grenzen
 
-- Keine View starten, die echte Anwendungen betrifft. Nur Wegwerf-Fenster mit eigenen Befehlen (zum Beispiel selbst gestartete `notepad`-Instanzen) und nur nach Rückfrage.
+- Keinen Workspace starten, der echte Anwendungen betrifft. Nur Wegwerf-Fenster mit eigenen Befehlen (zum Beispiel selbst gestartete `notepad`-Instanzen) und nur nach Rückfrage.
 - Nur Prozesse beenden, die du selbst gestartet hast. `%LOCALAPPDATA%\herdctrl`, den echten `Run`-Schlüssel und `HKLM` nicht anfassen.
 - Kein Administrator: HerdCtrl braucht keine Adminrechte, und Fenster erhöhter Prozesse lassen sich ohnehin nicht verschieben. Nie als Administrator testen.
 - Nicht per Skript prüfbar: `AttachConsole` im interaktiven Terminal. `herdctrl --version` in `cmd.exe` und PowerShell prüft der Benutzer von Hand.

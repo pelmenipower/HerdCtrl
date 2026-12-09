@@ -4,6 +4,22 @@ Alle nennenswerten Änderungen an HerdCtrl. English version: [CHANGELOG.en.md](C
 
 ## [Unveröffentlicht]
 
+### Oberfläche
+
+- Neu: Der Editor ist nach dem Designsystem „Command Center in Grün und Gold“ neu aufgebaut: Header mit Launch-Knopf, Navigation, Arbeitsfläche mit Monitor-Karte und Launch-Sequenz, Inspector für die gewählte Zone und Fußzeile. Gold steht nur für Aktion und Auswahl, Grün für platziert, Rot für Fehler. Die Regeln stehen in `docs/design-system.md`.
+- Geändert: Aus „View“ wird überall **Workspace** (Oberfläche, Tray-Menü, Benachrichtigungen, Fehlertexte, Handbücher). In `layouts.json` bleibt der Schlüssel `views`; bestehende Layouts laden unverändert. Der Standardname ist „Workspace n“, in der Oberfläche heißen Monitore **Displays**.
+- Geändert: IBM Plex Sans Condensed und IBM Plex Mono (SIL OFL 1.1, Lizenzen in `assets/fonts`) ersetzen Inter und JetBrains Mono. Neue Farbpalette für das dunkle und das helle Theme, eigene Icons statt Symbolzeichen im Text.
+- Neu: Command Palette mit `Ctrl K`: jede Aktion ist per Name erreichbar, ihr Kürzel steht daneben. Weitere Kürzel: `Ctrl S` Speichern, `Ctrl Enter` Launch, `Esc` Abort oder Schließen, `Ctrl N` neuer Workspace, `Ctrl D` Zone zeichnen, `Ctrl L` Event-Log, `Ctrl ,` Settings, `Ctrl 1…9` Workspace wählen.
+- Neu: Launch-Sequenz als Tabelle (`#`, Application, Display, Delay, Status). Die Zeilen lassen sich ziehen und bestimmen die Startreihenfolge.
+- Neu: **Abort** beendet die Suche nach noch fehlenden Fenstern; offene Zonen werden als abgebrochen gemeldet. Programme werden dabei nie beendet. Die Fußzeile fasst den letzten Launch zusammen (`6 of 6 placed in 5.0 s`) und bietet **Retry n failed**.
+- Neu: Event-Log (**Show event log**) mit Zeitstempel für Launches, Speichern, Tray, Updates, Identify und Display-Fehler.
+- Neu: Zonen auf der Karte lassen sich per Tastatur bedienen: Tab fokussiert, Pfeiltasten verschieben um 1 %, `Shift` + Pfeil ändert die Größe, `Alt` setzt das Einrasten aus, `Delete` löscht mit Rückfrage.
+- Neu: Sechs Zonenzustände auf der Karte: Idle, Selected, Pending, Placing, Placed und Failed. Griffe zum Ändern der Größe gibt es an allen vier Ecken.
+- Neu: Seiten **Displays** (Backend, Erweiterungsstatus, Displays mit Auflösung und Skalierung) und **Settings** (Darstellung, Einrasten, Start at login, Pfad der Layouts, Version).
+- Neu: Der Editor berücksichtigt die Systemeinstellung für reduzierte Bewegung.
+- Geändert: Das Fenster startet mit 1280 × 800 und lässt sich bis 960 × 600 verkleinern; unter 1100 px erscheint der Inspector als Overlay.
+- Hinweis: Der geänderte Text der GNOME-Erweiterung („Workspace n“) wirkt erst nach erneuter Installation der Erweiterung (`scripts/install-gnome-extension.sh`) und Neuanmeldung.
+
 ### Windows
 
 - Neu: HerdCtrl läuft unter Windows 10 und 11 (x86_64) neben X11 und GNOME 50: Editor, Tray mit Menü und Hotkeys, Start der Views und Platzierung der Fenster über die Win32-Fenster-API, Zuordnung per PID statt Titel.
