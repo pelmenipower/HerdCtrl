@@ -4,19 +4,22 @@
 
 Complete description of HerdCtrl. The short overview is in the [README](../README.md). Deutsche Fassung: [handbuch.md](handbuch.md).
 
-HerdCtrl arranges application windows into named **views**. A view is a set of **zones** drawn on your monitors. Each zone holds one application, a program in a terminal, or a custom command. Launching a view, by button, tray menu or global hotkey, starts what is missing and moves every window into its zone.
+HerdCtrl arranges application windows into named **workspaces**. A workspace is a set of **zones** drawn on your displays. Each zone holds one application, a program in a terminal, or a custom command. Launching a workspace, by button, tray menu or global hotkey, starts what is missing and moves every window into its zone.
 
 - [Installation](#installation)
 - [Update and uninstall](#update-and-uninstall)
 - [HerdCtrl on Windows](#herdctrl-on-windows)
 - [First start](#first-start)
 - [The editor](#the-editor)
-- [Views](#views)
+- [Workspaces](#workspaces)
 - [Zones](#zones)
 - [Applications, terminals and commands](#applications-terminals-and-commands)
-- [Monitors](#monitors)
+- [Displays](#displays)
 - [Global hotkeys](#global-hotkeys)
-- [Launching a view](#launching-a-view)
+- [Launching a workspace](#launching-a-workspace)
+- [Command palette](#command-palette)
+- [Event log](#event-log)
+- [Settings](#settings)
 - [Tray](#tray)
 - [Appearance](#appearance)
 - [Files](#files)
@@ -28,7 +31,7 @@ HerdCtrl arranges application windows into named **views**. A view is a set of *
 
 ### Supported sessions
 
-| Session | Window control | Monitor data | Hotkeys |
+| Session | Window control | Display data | Hotkeys |
 |---|---|---|---|
 | Ubuntu **X11**, EWMH window manager | `wmctrl` | `xrandr --verbose` | X11 key grabs (physical key codes) |
 | **GNOME 50 on Wayland** | HerdCtrl Shell extension (Mutter API) | Extension: connectors, logical rectangles, scale, work area | Compositor grabs through the extension (current keyboard layout) |
@@ -46,7 +49,7 @@ The editor draws with **Vulkan** (wgpu) and lets the Vulkan loader open only the
 - To force OpenGL, start it with `HERDCTRL_RENDERER=glow`. Do the same if the window shows drawing errors or the editor crashes after a GPU reset.
 - A driver choice you set yourself is left alone: `VK_LOADER_DRIVERS_SELECT`, `VK_LOADER_DRIVERS_DISABLE`, `VK_ICD_FILENAMES`, `VK_DRIVER_FILES` or `VK_ADD_DRIVER_FILES`. Use `VK_LOADER_DRIVERS_SELECT` to make the editor draw on another GPU.
 - The variables HerdCtrl sets for its own window are removed again for every program it starts, so your apps see all drivers as usual.
-- The monitor identification labels always use OpenGL; they are open for a few seconds only.
+- The display identification labels always use OpenGL; they are open for a few seconds only.
 
 ### Install with one command
 
@@ -123,7 +126,7 @@ This uses GNOME's own installer for your user. If GNOME does not know the extens
 gnome-extensions enable herdctrl@herdctrl.local
 ```
 
-After updating an extension that is already loaded, log out and back in again; GNOME only loads extension code at login. In the editor, **Refresh displays** re-reads the monitors. The header should show **GNOME 50 · Wayland** and **Extension connected**.
+After updating an extension that is already loaded, log out and back in again; GNOME only loads extension code at login. In the editor, **Refresh displays** (Displays page) re-reads the displays. The Displays page should show **GNOME 50 · Wayland** and **Extension connected**.
 
 A read-only diagnostic prints what the extension reports:
 
@@ -156,7 +159,7 @@ curl -fsSL https://github.com/pelmenipower/HerdCtrl/releases/latest/download/upd
 - `--reinstall` repeats the installation of the current version.
 - An update also points an existing autostart entry (**Start at login**) at `~/.local/bin/herdctrl`, including entries that started a source build.
 - **Tray:** when a release is found, a notification ("HerdCtrl X is available") appears once and the menu gets **Update to X…**. It opens the updater in a terminal.
-- **Editor:** the header shows an **Update available · X** pill. **Update now** opens the updater in a terminal, **What's new** opens the release notes in the browser.
+- **Editor:** the header shows the hint **Update to X** (only when a newer release exists). **Update now** opens the updater in a terminal, **What's new** opens the release notes in the browser.
 
 Updating through the installer exists from release 0.2.0 on. An install of 0.1.0 (from source or the tarball) has no stamp; the installer reports it as "unknown" and replaces it when you run `herdctrl-update` or the one-liner.
 
@@ -178,7 +181,7 @@ The tray asks GitHub at most once a day whether a newer release exists: one HTTP
 
 ## HerdCtrl on Windows
 
-HerdCtrl runs on Windows 10 and 11 (x86_64) with the same editor, views, tray and hotkeys. Everything above about zones, views and launching applies; this section lists what differs.
+HerdCtrl runs on Windows 10 and 11 (x86_64) with the same editor, workspaces, tray and hotkeys. Everything above about zones, workspaces and launching applies; this section lists what differs.
 
 ### Install on Windows
 
@@ -233,67 +236,121 @@ Downloads are verified against `SHA256SUMS` before anything is installed, and ag
 
 ## First start
 
-<img src="images/screenshot-first-run.png" alt="First-start checklist" width="100%">
+<img src="images/screenshot-first-run.png" alt="First-start card with three steps" width="100%">
 
-Without views, the editor shows a short checklist:
+Without workspaces, the work area shows the card **Create your first workspace** with the sentence *A workspace is a set of windows you start together.* and three steps. Each step gets a check mark when it is done:
 
-1. **GNOME extension connected** (only on GNOME): whether the extension answers.
-2. **Monitors detected**: the connector names. **Identify** shows their numbers on the screens.
-3. **Create your first view**: **Create view** adds an empty view.
-4. **Keep hotkeys running**: **Start at login** adds the tray to your session's autostart.
+1. **GNOME extension connected** (on X11 and Windows this step names the session instead): whether the extension answers. **Refresh displays** reads the displays again.
+2. **Draw zones and choose apps**: **New workspace** adds an empty workspace and starts drawing.
+3. **Keep hotkeys running**: **Start at login** adds the tray to your session's autostart.
 
 ## The editor
 
-<img src="images/screenshot-editor.png" alt="The editor with five zones on four monitors" width="100%">
+<img src="images/screenshot-editor.png" alt="The editor with five zones on four displays" width="100%">
+
+The window has five areas. The minimum size is 960 × 600 px; the editor opens at 1280 × 800 px.
 
 | Area | Content |
 |---|---|
-| **Header** | Session (`X11`, `GNOME 50 · Wayland`), extension state and tray state. Click a stopped tray's pill to start it. The round icon at the right switches the appearance. |
-| **Sidebar** | All views with their hotkeys, **+** for a new view, and the zones of the selected view in launch order. Below that, **Start at login** and **Snap to edges**. |
-| **Canvas** | Your monitors to scale, with number and connector above each one. Hatched strips are panels and docks that zones leave free. |
-| **Properties** | The selected zone: name, application, program in terminal, monitor, geometry, launch delay and **Advanced**. |
-| **Last launch** | Result of the last launch per zone, with **Retry zone** and **Show log**. |
+| **Header** (68 px) | Logo, the search field of the [command palette](#command-palette) (**Search actions…**, `Ctrl K`), then on the right: an update hint when a newer release exists, the tray state, **Save** (only while there are unsaved changes) and the one gold button, **Launch**. |
+| **Navigation** (190 to 220 px) | The heading **Workspaces** with every workspace and its number of zones, **New workspace**, and at the bottom **Displays** and **Settings**. The active entry has a gold marker at its left edge. |
+| **Work area** | Title row with the workspace name, hotkey and toolbar, then the display map and below it the launch sequence table. The **Displays** and **Settings** pages replace this area. |
+| **Inspector** (260 to 280 px) | Only visible while a zone is selected: name, application, display, geometry, delay and **Advanced**. Below 1100 px window width it opens as an overlay on the right instead of taking space from the work area. |
+| **Footer** (48 px) | The last launch result or state, **Retry n failed** after a launch with failures, and **Show event log** / **Hide event log**. |
 
-**Ctrl+S** saves. Closing the editor with unsaved changes offers **Save and close**, **Discard** and **Cancel**.
+Header details:
+
+- **Tray active** (green dot) or **Tray off** with a **Start** button. The tooltip says: *Global hotkeys run in the tray. Saving applies changes.*
+- **Update to X** appears only when a newer release exists. Its popup has **Update now** (opens the updater in a terminal) and **What's new** (release notes in the browser).
+- **Launch** is disabled while it cannot run. Hover it for the reason: *Create a workspace first*, *No displays available*, *Draw a zone first* or *Choose an application for each zone*. While a launch runs, it becomes **Abort · n / m**.
+
+The footer shows *Launching {name} · n / m* while a launch runs, otherwise *Unsaved changes*, otherwise the last launch (*12:04:31 · 6 of 6 placed in 5.0 s*), otherwise *Ready*.
+
+**Ctrl+S** saves. Closing the editor with unsaved changes asks *Save your workspaces before closing?* with **Save and close**, **Discard** and **Keep editing**.
 
 Only one editor runs per layouts file. Starting `herdctrl` a second time exits with *The HerdCtrl editor is already open*.
 
-## Views
+## Workspaces
 
-- **+** in the sidebar creates a view. The name is edited in place in the title.
-- **Duplicate view** copies the selected view without its hotkey, because a hotkey can only belong to one view.
-- **…** → **Delete view** asks for confirmation. The deletion takes effect when you save.
-- The line below the title summarizes the view: zones, monitors and launch state.
+A workspace is a named set of zones. Several workspaces can exist side by side; the navigation lists them, and the number on the right is the zone count. Click an entry to open it, or press **Ctrl+1** to **Ctrl+9**.
+
+- **New workspace** (navigation, **Ctrl+N** or the palette) adds a workspace called *Workspace n* and starts drawing a zone right away.
+- **Rename:** click the name in the title row and type. The tooltip reads *Rename workspace*.
+- **Duplicate workspace** (menu **More**) copies the workspace with all zones and applications. The copy gets no hotkey, because a hotkey can only belong to one workspace.
+- **Delete workspace…** (menu **More**) asks *Delete workspace "{name}"?* with the sentence *Its zones and hotkey are removed when you save.* Confirm with **Delete workspace** or choose **Cancel**. The deletion takes effect when you save.
+- **Hotkey:** the title row has **Record** (or **Change**) and **Clear**; see [Global hotkeys](#global-hotkeys).
+- While a launch runs, deleting zones or workspaces and reordering zones is disabled (*Wait for the launch to finish or abort it*).
+
+The toolbar in the title row has **Draw zone**, **Align edges** (only with zones), **Identify** (**Hide numbers** while the numbers are shown) and **More**. A hint line appears under the title when something needs attention:
+
+- *Zones overlap. Use Align edges, or move and resize the dashed zones.*
+- *Display DP-5 is not connected. 1 zone cannot launch.* (or *2 zones cannot launch.*) with a **Reassign** button that selects the first affected zone and focuses its **Display** field.
+- The text of a display error, if displays cannot be read.
+
+An empty workspace says *Draw a zone on a display to start.* with a **Draw zone** button.
+
+The JSON file still calls the list of workspaces `views`. The key keeps that name for compatibility, so existing files load without conversion (see [layouts.json](#layoutsjson)).
 
 ## Zones
 
 ### Draw, move, resize
 
-1. Select **Draw zone**, then drag a rectangle on a monitor. The application picker opens.
-2. Drag a zone to move it. Drop it on another monitor to transfer it: it keeps its relative size and application, takes over the new monitor and snaps into free space there. If the destination is full, the zone stays at its last valid position. **Escape** during a drag restores the original monitor and size.
-3. Resize with the grip at the bottom right.
-4. Drag zones in the sidebar to change their **launch order**. The number on each zone is its position in that order.
+1. Select **Draw zone** (or press **Ctrl+D**), then drag a rectangle on a display. The application picker opens.
+2. Drag a zone to move it. Drop it on another display to transfer it: it keeps its relative size and application, takes over the new display and snaps into free space there. If the destination is full, the zone stays at its last valid position. **Esc** during a drag restores the original display and size.
+3. Resize with the handles at the corners. A selected zone shows a small handle at each of its four corners, and the opposite corner stays fixed. The minimum size is 1 % of the display.
+4. Drag rows in the launch sequence table to change the **launch order**. The number on each zone is its position in that order.
+
+### Keyboard
+
+Zones can be used without a mouse. Press **Tab** to reach the zones (in the order of the sequence table), or click a zone. A focused zone shows a ring.
+
+| Keys | Effect |
+|---|---|
+| **←** **→** **↑** **↓** | Move the zone by 1 % of the work area |
+| **Shift** + arrow | Change width (left/right) or height (up/down) by 1 % |
+| **Alt** + arrow | Move or resize without snapping to edges and neighbours |
+| **Delete** | Delete the zone, after a confirmation (*Delete zone n?*, *The zone is removed when you save. Its application keeps running.*) |
+| **Esc** | Release the focus; during a drag, restore the original position |
+
+Without Alt, moves and resizes snap like a drag does (when **Snap to edges** is on). If the snapped result would overlap another zone, the zone stays where it was.
+
+### Zone states
+
+A zone shows its state on the map by border, fill and a word or icon, never by colour alone:
+
+| State | Looks like |
+|---|---|
+| **Idle** | Thin grey border, number at the top left, application name |
+| **Selected** | 2 px gold border, soft gold fill, size in px at the bottom right, corner handles |
+| **Waiting** | Dashed border, no fill, *Waiting*: during a launch, the zone has not started yet |
+| **Placing** | Gold border with a gently pulsing fill, *placing…* |
+| **Placed** | Green border and fill, check icon, *Placed* |
+| **Failed** | Red border and fill, error icon and a short reason (*Aborted* after an abort) |
+
+Zones that overlap another one (outside a launch) are drawn with a dashed border and named in the hint line. During and after a launch, the launch state decides border and fill; selecting a zone only adds its size and the handles.
 
 ### Snapping and overlaps
 
-**Snap to edges** is on by default. Drawing, moving and resizing dock to screen borders, halves, thirds, quarters and the edges of neighbouring zones while avoiding overlaps. Guides show where a zone will snap.
+**Snap to edges** (on the Settings page) is on by default. Drawing, moving and resizing dock to display borders, halves, thirds, quarters and the edges of neighbouring zones while avoiding overlaps. Guides show where a zone will snap.
 
 **Align edges** tidies zones that were placed imprecisely. Overlapping zones are highlighted and explained instead of being rewritten silently; very crowded layouts may need manual resizing. Turn snapping off for free placement.
 
-### Properties
+### Inspector
+
+The inspector shows the selected zone as **Zone n**. Below 1100 px it is an overlay with a close button; **Esc** or a click outside also closes it, and selecting a zone opens it again.
 
 | Field | Meaning |
 |---|---|
-| **Zone name** | Free label, shown in the log and notifications. |
-| **Application** | The desktop app. **Change** opens the picker. |
+| **Name** | Free label, shown in the log and notifications. |
+| **Application** | Card with the app's name and description. **Change** opens the picker. A removed app shows *Not installed*. |
 | **Program in terminal** | Only for terminal apps: the program to run inside, for example `herdr`. |
-| **Monitor** | Target monitor by number, connector and resolution. |
-| **Geometry** | X, Y, width and height in percent of the monitor's **work area**, with the resulting pixels below. |
-| **Launch delay** | Milliseconds to wait before starting this zone, for apps that need time. |
+| **Display** | Target display by number, name and resolution, for example *Display 2 · DP-5 · 1920 × 1200*. A disconnected display shows *Disconnected*. |
+| **Geometry · % of work area** | X, Y, width and height in percent of the display's **work area**, with the resulting pixels (`0, 0 · 960 × 1200 px`) below. |
+| **Delay** | Milliseconds to wait before starting this zone (0 to 60000), for apps that need time. |
 | **Advanced** | **Custom command** and **Run in terminal**. |
-| **Delete zone** | Removes the zone from the view. |
+| **Delete zone…** | Removes the zone from the workspace, after a confirmation. |
 
-Zones are stored as fractions (0.0 to 1.0) of their monitor, so they follow resolution and scale changes.
+Zones are stored as fractions (0.0 to 1.0) of their display, so they follow resolution and scale changes.
 
 ## Applications, terminals and commands
 
@@ -301,7 +358,7 @@ Zones are stored as fractions (0.0 to 1.0) of their monitor, so they follow reso
 
 <img src="images/screenshot-app-picker.png" alt="Application picker" width="100%">
 
-The picker lists the installed desktop applications of your user and the system, with localized names. Apps that one of your views already uses come first, and terminal apps are marked **Terminal**. Type to search, move with **↑↓** and choose with **Enter**. **Refresh** reads the desktop entries again, and **Custom command…** opens the zone's advanced section instead.
+The picker lists the installed desktop applications of your user and the system, with localized names. Apps that one of your workspaces already uses come first, and terminal apps are marked **Terminal**. Type to search, move with **↑↓** and choose with **Enter**. **Refresh** reads the desktop entries again, and **Custom command…** opens the zone's advanced section instead.
 
 The layout stores the app's ID and name, not its command line. At launch, HerdCtrl resolves the current executable from the desktop entry, so updates and moved installs keep working. A removed app produces a message asking you to choose another one.
 
@@ -321,62 +378,80 @@ On Windows the same applies with a different shell and a restriction on Command 
 - Alternatively, include the terminal yourself, for example `xterm -e htop`.
 - For other programs, add a new-instance option if the program would otherwise only focus an existing window.
 
-## Monitors
+## Displays
 
-Monitor numbers follow the current arrangement, top to bottom and left to right. The caption above each preview shows number and connector; hover it for the resolution.
+The **Displays** page (navigation, bottom, or **Show displays** in the palette) shows what HerdCtrl knows about your screens.
 
-**Identify monitors** shows a large number on every screen for a few seconds. **Hide numbers** removes them early. Layouts store **connector names** (for example `DP-5`), not numbers, so plugging monitors in a different order does not move a saved zone to another screen.
+- **Session:** the session (for example `X11`, `GNOME 50 · Wayland` or *Wayland · unsupported*), its state (for example *GNOME extension connected*) and, on GNOME, the pill *Extension connected*. A display error appears here in red.
+- **Identify displays** shows a large number on every screen for a few seconds. **Hide numbers** (toolbar) removes them early. **Refresh displays** reads the displays again after you change the arrangement.
+- **Table:** `#`, name (the connector, for example `DP-5`), resolution (`1920 × 1200`), scale (`125 %`), work area (`1920 × 1160`) and position (`1920, 0`).
+- A legend explains the hatched strips, for example *Hatched areas: top bar and dock stay free*.
 
-**Refresh displays** reads the monitors again after you change the arrangement.
+Display numbers follow the current arrangement, top to bottom and left to right. On the map, the caption above each display shows number, name and resolution (*1 · DP-2 · 1920 × 1200*). Layouts store **connector names** (for example `DP-5`), not numbers, so plugging displays in a different order does not move a saved zone to another screen. When no display can be read, the map says *No displays available. Check the event log, then Refresh displays.*
 
 ### Work area
 
-On GNOME, zones fill each monitor's **work area**: the top bar and a fixed dock stay visible. The canvas shows the reserved strips hatched. This needs the extension from 2026-11-09 or later (log out and back in after updating). On X11 and with older extensions, zones use the whole monitor.
+On GNOME, zones fill each display's **work area**: the top bar and a fixed dock stay visible. The map shows the reserved strips hatched. This needs the extension from 2026-11-09 or later (log out and back in after updating). On X11 and with older extensions, zones use the whole display.
 
 ### Coordinates
 
-- **X11:** geometry from `xrandr --verbose`, including negative offsets. The canvas shows the horizontal XRandR transform factor. Per-monitor toolkit scaling, non-uniform transforms and arbitrary rotation are not fully modelled.
-- **GNOME:** logical monitor rectangles and scale from the compositor. Placement uses the same logical coordinates without multiplying by the scale again. Mirrored connectors share one logical monitor.
-- A zone whose monitor is disconnected fails with a visible error instead of moving to another screen.
+- **X11:** geometry from `xrandr --verbose`, including negative offsets. The map shows the horizontal XRandR transform factor. Per-display toolkit scaling, non-uniform transforms and arbitrary rotation are not fully modelled.
+- **GNOME:** logical display rectangles and scale from the compositor. Placement uses the same logical coordinates without multiplying by the scale again. Mirrored connectors share one logical display.
+- A zone whose display is disconnected fails with a visible error instead of moving to another screen.
 
 ## Global hotkeys
 
 <img src="images/screenshot-hotkey.png" alt="Hotkey recorder" width="100%">
 
-1. Click **Record** (or **Change**) next to the view name.
+1. Click **Record** (or **Change**) in the title row of the workspace.
 2. Press the whole combination, for example hold **Super+Alt** and press **D**. At least one modifier (Super, Ctrl, Alt or Shift) is needed.
-3. **Save**. The tray applies the new hotkeys within about a second, and the header says *save to apply hotkeys* until then.
+3. **Save**. The tray applies the new hotkeys within about a second, and the footer says *Unsaved changes* until you save.
 
 **Escape** or **Cancel** stops recording, and so does clicking a text field. Unsupported keys show a hint. **Clear** removes the hotkey. The layout stores it as text, for example `Super+Alt+KeyD`.
 
 Things to know:
 
 - egui does not report the Super key on Linux, so the recorder asks the X server whether Super is held (the editor runs on X11/XWayland).
-- A combination the desktop or the running tray already grabs never reaches the recorder. To record the current combination of a view again, clear it and save first.
+- A combination the desktop or the running tray already grabs never reaches the recorder. To record the current combination of a workspace again, clear it and save first.
 - On GNOME, letter keys follow the current keyboard layout. X11 uses physical key codes.
 - Conflicts with shortcuts the desktop already uses are reported as notifications.
 - GNOME: up to 256 hotkeys. Grabs end when the tray quits. After a crash they expire within about 20 seconds, and disabling the extension releases them immediately.
 
-## Launching a view
+## Launching a workspace
 
-<img src="images/screenshot-launching.png" alt="A view while launching" width="100%">
+<img src="images/screenshot-launching.png" alt="A workspace while launching" width="100%">
 
-**Launch view**, the tray menu and the hotkey all start the same sequence. During a launch each zone on the canvas shows *opening…*, *placed* or *failed*. The panel below lists every zone:
+**Launch** (header or **Ctrl+Enter**), the tray menu and the hotkey all start the same sequence. A launch starts every zone of the workspace; each zone has its own launch delay.
 
-| Result | Meaning |
+### Launch sequence
+
+The table under the map lists the zones in launch order:
+
+| Column | Content |
 |---|---|
-| **arranged** | An existing window was moved into the zone. |
-| **opened** | A new window was started and placed. |
-| **failed** | With the reason, for example *No new Zen Browser window appeared within 5 s.* |
+| **#** | Position in the launch order. |
+| **Application** | App name; *Choose an app* if none is set, *Custom command* for a command, and the program for terminal zones (`Ptyxis · herdr`). |
+| **Display** | `2 · DP-5`, or `DP-5` with a warning icon if that display is not connected. |
+| **Delay** | The zone's launch delay (`500 ms`). |
+| **Status** | `—` while idle; during and after a launch a coloured dot and the word *Waiting*, *Placing*, *Placed*, *Failed* or *Aborted*. |
+
+The row order is the zone order in `layouts.json`, and it is the order in which HerdCtrl starts the zones. Be aware of what that means: zones do **not** wait for each other. Every zone runs in parallel, after its own delay. Only zones of the **same application** (including terminal zones) start one after another, in table order, so that each new window can be assigned to its zone. Use the delay to give slow apps a head start. Drag a row by its handle to reorder; this is not possible while a launch runs.
+
+### Launch, abort, retry
+
+- During a launch each zone on the map shows *Waiting*, *placing…*, *Placed* or the failure, and the header shows **Abort · n / m** (finished zones out of all zones). The footer says *Launching {name} · n / m*.
+- **Abort** (the same button, or **Esc** when nothing else uses it) stops waiting for windows. It starts no further programs and moves no further windows. Zones that were not finished show *Aborted*. Abort **never ends programs** that were already started; they keep running (*Launch aborted. Started programs keep running.*).
+- The footer then shows the result: *6 of 6 placed in 5.0 s*, *4 of 6 placed, 2 failed in 7.3 s*, *3 of 6 placed, 3 aborted in 2.1 s* or *3 of 6 placed, 1 failed, 2 aborted in 2.1 s*.
+- **Retry n failed** (footer, or in the palette) launches only the zones that failed or were aborted. It stays available until you change the workspace or start a new launch.
+
+When a launch is started from the tray, successful placements stay quiet, and errors arrive as desktop notifications.
 
 <img src="images/screenshot-launch-failed.png" alt="Launch with one failed zone" width="100%">
-
-**Retry zone** launches only the zones that failed. **Show log** shows all messages. When launched from the tray, successful placements stay quiet, and errors arrive as desktop notifications.
 
 ### How windows are found
 
 1. HerdCtrl first looks for an **open window** of the zone's application. It identifies apps by their own executable or desktop-entry process identity, never by window title. Shared interpreters such as `python` alone do not identify an app.
-2. If several matching windows exist, it takes the lowest stable window ID that no other zone of this view has taken. Repeated launches therefore reuse the same windows.
+2. If several matching windows exist, it takes the lowest stable window ID that no other zone of this workspace has taken. Repeated launches therefore reuse the same windows.
 3. If there is no free window, it starts the app and waits for a new window of that process or its children. Windows delegated to an already running process of the same app also count.
 4. Apps that are already running are started through their desktop entry's **new-window action** when they have one. An app without that action usually only focuses its window; that zone then reports that no second window opened.
 5. Before moving, the window's PID is checked again, so unrelated windows are never moved.
@@ -385,11 +460,56 @@ Things to know:
 
 - Each zone waits for its **launch delay**, then up to **5 seconds** for its window. Each helper call is limited to 2 seconds.
 - A newly opened window is placed again 0.25, 0.75 and 1.75 seconds after the first placement, because apps such as Ptyxis (restore-window-size) or Zen apply their remembered size afterwards.
-- All zones of the same application, including terminal zones, start one after another, so that each new window can be assigned to its zone. Each of them can take up to its delay plus 5 seconds.
-- Complete view launches are queued: pressing the hotkey twice quickly does not start everything twice.
+- Zones run in parallel, but all zones of the same application, including terminal zones, start one after another (in the order of the launch sequence), so that each new window can be assigned to its zone. Each of them can take up to its delay plus 5 seconds.
+- Complete workspace launches are queued: pressing the hotkey twice quickly does not start everything twice.
 - Apps keep running if positioning times out.
 
 Apps that update themselves (the running binary shows as *(deleted)*) are still recognized through the desktop entry they were launched from.
+
+## Command palette
+
+Press **Ctrl+K** or click the search field in the header (*Search actions…*). Type a few letters of what you want (for example `log`), move with **↑** and **↓**, and press **Enter**. **Esc**, a click outside or **Ctrl+K** again closes the palette. Without a match it says *No matching action*. Unavailable actions are shown dimmed and do nothing.
+
+Every action of the editor is in the palette (workspace actions, launch, zones, displays, event log, pages, settings, tray, update), each with its group and shortcut. The shortcuts:
+
+| Shortcut | Action |
+|---|---|
+| **Ctrl+K** | Open the command palette |
+| **Ctrl+S** | Save (only while there are unsaved changes) |
+| **Ctrl+Enter** | Launch the selected workspace |
+| **Esc** | Abort the running launch (see the note below) |
+| **Ctrl+N** | New workspace |
+| **Ctrl+D** | Draw zone (again: stop drawing) |
+| **Ctrl+L** | Show or hide the event log |
+| **Ctrl+,** | Show settings |
+| **Ctrl+1** to **Ctrl+9** | Switch to workspace 1 to 9 |
+| **Delete** | Delete the focused zone, after a confirmation |
+
+Shortcuts do not fire while you record a hotkey. **Esc** does one thing per press, in this order: stop recording a hotkey, close the palette, close a dialog or the application picker, release a focused widget, restore a dragged zone, close the overlay inspector, abort a running launch.
+
+## Event log
+
+**Show event log** (footer or **Ctrl+L**) opens a panel above the footer, at most 40 % of the window height. Each line has the local time (`12:04:31`), a level and the text:
+
+| Level | Used for |
+|---|---|
+| `OK` | A zone was placed, the launch succeeded |
+| `RUN` | A launch started, a zone is placing |
+| `ERR` | A failure: zone errors, save errors, tray or updater problems |
+| `INFO` | Neutral messages, for example *Workspaces saved. The tray applies the hotkeys.* |
+
+The log keeps the last 500 entries of the session; it is not saved. It scrolls to the newest line. Errors in saving or in a hotkey open it automatically.
+
+## Settings
+
+The **Settings** page (navigation, bottom, or **Ctrl+,**):
+
+| Section | Content |
+|---|---|
+| **Appearance** | **System**, **Dark** or **Light**. |
+| **Behaviour** | **Snap to edges** and **Start at login** (the same switch as in the tray menu). |
+| **Files** | **Layouts file** with its path (selectable text) and **Version**. |
+| **Motion** | *Reduced motion: on (system)* or *Reduced motion: off (system)*. |
 
 ## Tray
 
@@ -397,9 +517,9 @@ Apps that update themselves (the running binary shows as *(deleted)*) are still 
 
 | Menu item | Action |
 |---|---|
-| *View name (hotkey)* | Launches that view. |
+| *Workspace name (hotkey)* | Launches that workspace. Without workspaces the menu shows a disabled entry *No workspaces yet*. |
 | **Update to X…** | Appears when a newer release exists; opens the updater in a terminal. |
-| **Edit layouts…** | Opens the editor. |
+| **Edit workspaces…** | Opens the editor. |
 | **Start at login** | Writes or removes `~/.config/autostart/herdctrl.desktop`. |
 | **Check for updates daily** | Checkmark; turns the daily update check on or off (see [Update check and privacy](#update-check-and-privacy)). |
 | **Quit HerdCtrl** | Ends the tray and releases the hotkeys. |
@@ -408,18 +528,21 @@ Apps that update themselves (the running binary shows as *(deleted)*) are still 
 - The tray reloads `layouts.json` within about a second after it changes, also when you edit the file by hand.
 - Only one tray runs per layouts file; a second one exits.
 - Errors (launch failures, taken shortcuts, invalid configuration) appear as desktop notifications.
-
 ## Appearance
 
-The round icon in the header switches between **System**, **Dark** and **Light**. With **System**, HerdCtrl reads the desktop's light/dark preference from the XDG settings portal at startup. The choice is stored in `~/.config/herdctrl/ui.json`.
+Choose **System**, **Dark** or **Light** under **Appearance** on the Settings page (or by name in the command palette: *Use dark appearance* and so on). With **System**, HerdCtrl reads the desktop's light/dark preference from the XDG settings portal at startup. The choice is stored in `~/.config/herdctrl/ui.json`.
 
 <img src="images/screenshot-editor-light.png" alt="Light theme" width="100%">
+
+- **Dark** is the default. The **Light** theme is preliminary: it uses the same layout and roles, but its colours have not been fine-tuned yet. Where a status colour is too pale as text on the light background, the text stays in the normal text colour and the coloured dot or icon in front of it carries the status.
+- **Reduced motion:** the editor animates panels, hover changes and the pulse of a placing zone. If the system turns animations off (Windows: client area animations; GNOME: *enable-animations*), the animations are replaced by instant changes and a static highlight. HerdCtrl reads this setting at startup, so a change in the system needs a restart of the editor. Settings shows the state as *Reduced motion: on (system)* or *off (system)*.
+- **Fonts and icons:** the editor uses IBM Plex Sans Condensed and IBM Plex Mono, embedded in the program, and a small vector icon set drawn by HerdCtrl itself. Both fonts are licensed under the SIL Open Font License 1.1. The visual rules are in [design-system.md](design-system.md).
 
 ## Files
 
 | File | Content |
 |---|---|
-| `$XDG_CONFIG_HOME/herdctrl/layouts.json` (default `~/.config/herdctrl/layouts.json`) | All views, zones and hotkeys |
+| `$XDG_CONFIG_HOME/herdctrl/layouts.json` (default `~/.config/herdctrl/layouts.json`) | All workspaces, zones and hotkeys |
 | `~/.config/herdctrl/ui.json` | Appearance |
 | `~/.config/autostart/herdctrl.desktop` | Exists while **Start at login** is on |
 | `~/.config/herdctrl/update.json` | Update check state: last check, latest version, announced version, check on/off |
@@ -430,6 +553,8 @@ The round icon in the header switches between **System**, **Dark** and **Light**
 | `%TEMP%\herdctrl-{tray,editor}-<hash>.lock` | Windows: the single-instance locks |
 
 ### layouts.json
+
+The key for the list of workspaces is called `views` for compatibility with earlier versions; it keeps that name so existing files load unchanged.
 
 ```json
 {
@@ -462,13 +587,13 @@ The round icon in the header switches between **System**, **Dark** and **Light**
 | Field | Meaning |
 |---|---|
 | `hotkey` | Empty or `Modifier+…+Key` with key names such as `KeyD`, `Digit1` or `F10` |
-| `monitor` | Connector name |
+| `monitor` | Connector name of the display |
 | `application` | Desktop entry ID and display name |
 | `terminal_command` | Program inside a terminal app |
 | `command` | Custom command (instead of `application`) |
 | `run_in_terminal` | Run `command` in the default terminal |
 | `delay_ms` | Launch delay |
-| `bounds` | Fractions of the monitor's work area |
+| `bounds` | Fractions of the display's work area |
 
 Unknown fields are rejected. Saving writes a private temporary file and renames it atomically. An invalid file stops the start with an error message instead of being overwritten. A leftover `layouts.json.tmp` after an interruption must be checked and removed before the next save.
 
@@ -476,21 +601,21 @@ Unknown fields are rejected. Saving writes a private temporary file and renames 
 
 - **Memory:** the editor needs 29 to 31 MB with the Vulkan renderer (measured on an Intel GPU; the PRD target of 30 MB is met only in some starts), and about 85 MB after a fallback to OpenGL. NVIDIA's own driver was not measured. On AMD GPUs the Vulkan driver itself links LLVM, so the editor needs more there. The tray, which keeps running, needs about 2 MB of its own memory. Details in [VALIDATION.md](../VALIDATION.md).
 - Wrapper scripts, sandboxed apps and terminal servers that host every window in one process (GNOME Console, GNOME Terminal) cannot always be identified. HerdCtrl does not guess. It starts a new window, matches by launch order or reports a timeout.
-- Mixing an application zone and a custom command for the **same program** in one view is not supported, because their windows cannot be told apart reliably.
+- Mixing an application zone and a custom command for the **same program** in one workspace is not supported, because their windows cannot be told apart reliably.
 - Window managers and apps can enforce minimum sizes or add decorations, so pixel-exact outer placement depends on the desktop.
 - Very short-lived launcher processes may exit before HerdCtrl sees their children.
 - On Windows 11, windows of Command Prompt, PowerShell and Windows Terminal open in the Windows Terminal process and are not placed; see [Limitations on Windows](#limitations-on-windows).
-- Not yet verified: native Wayland absolute window origins, fractional scaling and monitor hot-plugging on GNOME.
+- Not yet verified: native Wayland absolute window origins, fractional scaling and display hot-plugging on GNOME.
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
 | `Library libxkbcommon-x11.so could not be loaded` | Install `libxkbcommon-x11-0` and `libxcb-xkb1`. They are needed on Wayland too, because the editor runs through XWayland. |
-| Header says **Displays unavailable** (hover it for the reason) | Install and enable the extension, log out and back in, then **Refresh displays**. Check with `python3 scripts/check-gnome.py`. |
-| Header says **Wayland · unsupported** | Your compositor is not GNOME 50. Use an X11 session or GNOME 50. |
+| The Displays page shows a red display error, or the map says *No displays available* | Install and enable the extension, log out and back in, then **Refresh displays**. Check with `python3 scripts/check-gnome.py`. |
+| The Displays page says **Wayland · unsupported** | Your compositor is not GNOME 50. Use an X11 session or GNOME 50. |
 | Tray icon missing | Enable the AppIndicator extension. Hotkeys work without the icon. |
-| Hotkey does nothing | Check the tray pill in the header, save after recording, and look for a conflict notification. The desktop may own the combination. |
+| Hotkey does nothing | Check **Tray active** in the header, save after recording, and look for a conflict notification. The desktop may own the combination. |
 | A zone keeps saying *No new … window appeared* | The app only focuses its existing window. Use one window per app, or a custom command with a new-window option. |
 | Editor window stays empty, shows drawing errors or crashes | Start it with `HERDCTRL_RENDERER=glow` to use OpenGL, and report the GPU and driver. |
 | Zones cover the top bar | Update the extension and log out and back in, so it reports the work area. |
@@ -514,7 +639,7 @@ CI runs these on Ubuntu, plus a Rust↔GJS protocol round trip on an isolated D-
 
 ### UI tests and screenshots
 
-`cargo test` drives the editor with simulated pointer and keyboard input through `egui_kittest`, without a GPU: adding a view, saving with Ctrl+S, deleting a view through its menu, and choosing an app with the arrow keys.
+`cargo test` drives the editor with simulated pointer and keyboard input through `egui_kittest`, without a GPU: adding a workspace, saving with Ctrl+S, deleting a workspace through its menu and a confirmation, the command palette (Ctrl+K), moving a focused zone with the arrow keys, the inspector overlay below 1100 px, and choosing an app with the arrow keys.
 
 Two opt-in tests render the editor through a wgpu adapter with fixed sample data:
 
@@ -538,7 +663,7 @@ cargo build --release --locked
 python3 scripts/check-x11.py --output /tmp/herdctrl-x11-acceptance.json
 ```
 
-The Rust tests open temporary terminals on each monitor and compare their client geometry (`xwininfo`) within 32 pixels. They also check that an unrelated window stays put, that the no-window timeout works, and that a disconnected target is rejected before anything starts. The Python check uses its own temporary configuration, presses `Ctrl+Alt+Shift+F10` while another window has focus, and records startup time and memory. Keep that shortcut free, and do not touch the test windows while it runs.
+The Rust tests open temporary terminals on each display and compare their client geometry (`xwininfo`) within 32 pixels. They also check that an unrelated window stays put, that the no-window timeout works, and that a disconnected target is rejected before anything starts. The Python check uses its own temporary configuration, presses `Ctrl+Alt+Shift+F10` while another window has focus, and records startup time and memory. Keep that shortcut free, and do not touch the test windows while it runs.
 
 ### GNOME live tests
 
@@ -550,7 +675,7 @@ cargo build --release --locked
 HERDCTRL_LIVE_GNOME=1 cargo test --locked gnome_live_identification_positions_and_cleans_up_labels -- --ignored --nocapture --test-threads=1
 ```
 
-The first one opens temporary undecorated GTK windows on each monitor, both native Wayland and XWayland, and writes `target/gnome-live-acceptance.json`. The second one checks the monitor numbers.
+The first one opens temporary undecorated GTK windows on each display, both native Wayland and XWayland, and writes `target/gnome-live-acceptance.json`. The second one checks the display numbers.
 
 ### Measuring memory and start time
 
