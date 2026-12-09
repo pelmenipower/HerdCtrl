@@ -39,7 +39,8 @@ pub fn discover_for_launch(packaged: bool) -> Vec<InstalledApp> {
     }
 }
 
-/// Whether `id` names a packaged app: AppUserModelIDs contain `!`, link and desktop-entry ids never.
+/// Whether `id` names a packaged app: AppUserModelIDs contain `!`. A link id can too (`yahoo!`
+/// from `Yahoo!.lnk`); that only costs an extra Apps-folder read at launch.
 pub fn is_packaged_id(id: &str) -> bool {
     id.contains('!')
 }

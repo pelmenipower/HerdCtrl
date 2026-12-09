@@ -85,7 +85,20 @@ fn enumerate(apps: &mut Vec<InstalledApp>) -> windows::core::Result<()> {
 
 /// Whether an Apps folder entry is a packaged app: it has a package and a plain AUMID.
 fn packaged(aumid: &str, package_full_name: &str) -> bool {
-    !package_full_name.is_empty() && is_aumid(aumid)
+    !package_full_name.is_empty() && is_aumid(aumid) && !hosts_foreign_windows(aumid)
+}
+
+/// Windows Terminal packages: one Windows Terminal process hosts every console window on
+/// Windows 11, so its windows cannot be matched to a zone safely.
+fn hosts_foreign_windows(aumid: &str) -> bool {
+    let family = aumid.split('!').next().unwrap_or_default();
+    [
+        "Microsoft.WindowsTerminal_8wekyb3d8bbwe",
+        "Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe",
+        "Microsoft.WindowsTerminalCanary_8wekyb3d8bbwe",
+    ]
+    .iter()
+    .any(|terminal| family.eq_ignore_ascii_case(terminal))
 }
 
 /// The picker entry of a packaged app.
@@ -138,11 +151,28 @@ mod tests {
     }
 
     #[test]
+    fn windows_terminal_packages_are_not_listed() {
+        for aumid in [
+            "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+            "Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe!App",
+            "Microsoft.WindowsTerminalCanary_8wekyb3d8bbwe!App",
+        ] {
+            assert!(!packaged(aumid, "full"), "{aumid}");
+        }
+        for aumid in [
+            "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App",
+            "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+        ] {
+            assert!(packaged(aumid, "full"), "{aumid}");
+        }
+    }
+
+    #[test]
     fn packaged_entries_are_activated_by_their_aumid() {
-        let aumid = "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App";
-        let app = app(aumid.into(), "Terminal".into());
+        let aumid = "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App";
+        let app = app(aumid.into(), "Notepad".into());
         assert_eq!(app.application.id, aumid);
-        assert_eq!(app.application.name, "Terminal");
+        assert_eq!(app.application.name, "Notepad");
         assert!(app.description.is_empty() && app.argv.is_empty());
         assert!(app.directory.is_none() && app.desktop_file.as_os_str().is_empty());
         assert!(!app.is_terminal && app.terminal_exec.is_none() && app.new_window_argv.is_none());

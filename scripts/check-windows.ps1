@@ -25,6 +25,8 @@ Before each app it records the process IDs that already run under its AppUserMod
 app is already open (for example the user's own Notepad), its cases are skipped and that window
 is never moved or closed. Afterwards it ends only packaged-app processes whose ID was not running
 before. The hotkeys Control+Alt+Shift+F10/F11/F12 are global; do not type while it runs.
+Do not open Notepad or Calculator while it runs: any such process the probe did not see
+before counts as its own and is closed at the end (unsaved text would be lost).
 #>
 param(
     [string]$Binary = 'target\release\herdctrl.exe',
@@ -42,7 +44,7 @@ if ($StoreProbe -and -not $ConfirmRealWindows) {
     throw '-StoreProbe opens real windows (Notepad, Calculator) on this desktop. Run it only with the user''s explicit approval and add -ConfirmRealWindows.'
 }
 if ($StoreProbe) {
-    Write-Warning '-StoreProbe opens real Notepad and Calculator windows and moves them. Do not type while it runs.'
+    Write-Warning '-StoreProbe opens real Notepad and Calculator windows and moves them. Do not type while it runs. Do not open Notepad or Calculator meanwhile: new processes of these apps are closed at the end.'
 }
 
 Add-Type -AssemblyName System.Windows.Forms
