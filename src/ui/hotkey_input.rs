@@ -16,6 +16,13 @@ impl Recorder {
         self.recording
     }
 
+    /// Starts recording, e.g. for `Action::RecordHotkey`.
+    #[allow(dead_code)] // design-v1: wired in T12
+    pub fn start(&mut self) {
+        self.recording = true;
+        self.hint = None;
+    }
+
     #[cfg(test)]
     pub fn recording() -> Self {
         Self {
@@ -133,9 +140,7 @@ pub fn show(ui: &mut egui::Ui, recorder: &mut Recorder, hotkey: &mut String) -> 
                     if hotkey.trim().is_empty() {
                         ui.label(egui::RichText::new("No hotkey").color(p.muted));
                     } else {
-                        for part in label(hotkey).split('+') {
-                            theme::kbd(ui, part);
-                        }
+                        theme::hotkey_chip(ui, &parts(hotkey));
                     }
                     let record = theme::ghost(
                         ui,
@@ -194,13 +199,15 @@ fn modifiers(held: egui::Modifiers, super_key: bool) -> Modifiers {
     result
 }
 
-/// Readable form of a stored hotkey, e.g. `Super+Alt+KeyD` as `Super+Alt+D` (`Win+Alt+D` on Windows).
-fn label(hotkey: &str) -> String {
+/// Chip parts of a stored hotkey: `Super+Alt+KeyW` is `[SUPER_LABEL, "Alt", "W"]`; empty gives `[]`.
+pub fn parts(hotkey: &str) -> Vec<String> {
+    if hotkey.trim().is_empty() {
+        return Vec::new();
+    }
     hotkey
         .split('+')
         .map(|part| key_label(part.trim()))
-        .collect::<Vec<_>>()
-        .join("+")
+        .collect()
 }
 
 /// True when `hotkey` parses and has at least one modifier. A bare key would be grabbed system-wide.
@@ -357,8 +364,24 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(compose(modifiers(ctrl, false), Some("F5")), "Ctrl+F5");
-        assert_eq!(label("Super+Alt+KeyD"), format!("{SUPER_LABEL}+Alt+D"));
-        assert_eq!(label("Ctrl+Digit1"), "Ctrl+1");
+    }
+
+    #[test]
+    fn parts_read_as_chip_keys() {
+        assert_eq!(parts("Super+Alt+KeyW"), [SUPER_LABEL, "Alt", "W"]);
+        assert_eq!(parts("Ctrl+Digit1"), ["Ctrl", "1"]);
+        assert_eq!(parts("Ctrl+ArrowUp"), ["Ctrl", "ArrowUp"]);
+        assert_eq!(parts("Ctrl+Shift+KeyD").join(" "), "Ctrl Shift D");
+        assert!(parts("").is_empty());
+        assert!(parts("  ").is_empty());
+    }
+
+    #[test]
+    fn start_begins_recording() {
+        let mut recorder = Recorder::default();
+        assert!(!recorder.is_recording());
+        recorder.start();
+        assert!(recorder.is_recording());
     }
 
     #[test]
