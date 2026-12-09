@@ -1,5 +1,5 @@
 //! Drives the real editor with simulated pointer and keyboard input; no GPU needed.
-use super::snapshots::{dashboard, harness, harness_sized};
+use super::snapshots::{dashboard, harness, harness_sized, report};
 use super::*;
 use egui_kittest::kittest::Queryable;
 
@@ -182,7 +182,7 @@ fn delete_zone_asks_first() {
     harness.run_steps(3);
     harness.press_key(egui::Key::Delete);
     harness.run_steps(3);
-    assert_eq!(harness.state().confirm_delete_zone, Some(1));
+    assert_eq!(harness.state().confirm_delete_zone, Some((0, 1)));
     assert_eq!(harness.state().config.views[0].zones.len(), 5);
     harness.get_by_label("Delete zone").click();
     harness.run_steps(3);
@@ -255,4 +255,131 @@ fn the_first_tab_stop_is_in_the_header() {
     let focused = harness.ctx.memory(|memory| memory.focused());
     assert!(focused.is_some());
     assert!(harness.get_by_label("Search actions").is_focused());
+}
+
+fn running_dashboard(token: &Arc<AtomicBool>) -> Dashboard {
+    let mut start = dashboard(PathBuf::new());
+    start.run = Some(LaunchRun::new(0, 5, (0..5).collect()));
+    start.cancel = Some(token.clone());
+    start
+}
+
+#[test]
+fn escape_on_a_focused_zone_releases_focus_without_aborting() {
+    let token = Arc::new(AtomicBool::new(false));
+    let mut harness = harness(running_dashboard(&token), Theme::Dark);
+    harness
+        .get_all_by_label("Zone 2 · Ptyxis")
+        .next()
+        .unwrap()
+        .focus();
+    harness.run_steps(3);
+    harness.press_key(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(harness.state().run.as_ref().unwrap().is_running());
+    assert!(!token.load(std::sync::atomic::Ordering::Relaxed));
+    harness.press_key(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!harness.state().run.as_ref().unwrap().is_running());
+    assert!(token.load(std::sync::atomic::Ordering::Relaxed));
+}
+
+#[test]
+fn shortcuts_do_nothing_while_a_dialog_is_open() {
+    let mut start = dashboard(PathBuf::new());
+    start.confirm_delete_zone = Some((0, 2));
+    let mut harness = harness(start, Theme::Dark);
+    harness.press_key_modifiers(egui::Modifiers::COMMAND, egui::Key::Num2);
+    harness.run_steps(3);
+    assert_eq!(harness.state().selected_view, 0);
+    harness.get_by_label("Delete zone").click();
+    harness.run_steps(3);
+    let state = harness.state();
+    assert_eq!(state.config.views[0].zones.len(), 4);
+    assert_eq!(state.config.views[0].zones[2].name, "Browser docs");
+    assert_eq!(state.config.views[1].zones.len(), 1);
+}
+
+#[test]
+fn a_dialog_deletes_the_zone_of_its_own_workspace() {
+    let mut start = dashboard(PathBuf::new());
+    start.confirm_delete_zone = Some((0, 2));
+    start.selected_view = 1;
+    start.selected_zone = None;
+    let mut harness = harness(start, Theme::Dark);
+    harness.get_by_label("Delete zone").click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().config.views[0].zones.len(), 4);
+    assert_eq!(harness.state().config.views[1].zones.len(), 1);
+}
+
+#[test]
+fn selecting_another_zone_keeps_the_overlay_open() {
+    let mut start = dashboard(PathBuf::new());
+    start.selected_zone = Some(1);
+    let mut harness = harness_sized(start, Theme::Dark, Vec2::new(960.0, 600.0));
+    harness.run_steps(2);
+    harness
+        .get_all_by_label("Zone 1 · Zen Browser")
+        .next()
+        .unwrap()
+        .click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().selected_zone, Some(0));
+    assert!(!harness.state().inspector_dismissed);
+    harness.get_by_label("Close");
+}
+
+#[test]
+fn late_reports_without_a_run_are_not_logged() {
+    let mut start = dashboard(PathBuf::new());
+    let before = start.events.len();
+    start.apply_report(&report(0, Outcome::Opened));
+    assert_eq!(start.events.len(), before);
+}
+
+#[test]
+fn tab_reaches_the_navigation_before_the_zones() {
+    let mut harness = harness(dashboard(PathBuf::new()), Theme::Dark);
+    let (mut nav, mut zone) = (None, None);
+    for step in 0..60 {
+        harness.press_key(egui::Key::Tab);
+        harness.run_steps(2);
+        if nav.is_none() && harness.get_by_label("Writing").is_focused() {
+            nav = Some(step);
+        }
+        if zone.is_none()
+            && harness
+                .get_all_by_label("Zone 1 · Zen Browser")
+                .any(|node| node.is_focused())
+        {
+            zone = Some(step);
+        }
+    }
+    let nav = nav.expect("navigation entry reachable by Tab");
+    assert!(
+        zone.is_none_or(|zone| nav < zone),
+        "nav {nav}, zone {zone:?}"
+    );
+}
+
+#[test]
+fn every_sequence_row_is_reachable_with_many_zones() {
+    let mut start = dashboard(PathBuf::new());
+    let zone = start.config.views[0].zones[0].clone();
+    for number in 6..=12 {
+        let mut next = zone.clone();
+        next.name = format!("Extra {number}");
+        start.config.views[0].zones.push(next);
+    }
+    start.selected_zone = Some(0);
+    let mut harness = harness_sized(start, Theme::Dark, Vec2::new(960.0, 600.0));
+    harness.run_steps(3);
+    harness
+        .get_all_by_label("Zone 12 · Zen Browser")
+        .next()
+        .unwrap()
+        .click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().selected_zone, Some(11));
 }

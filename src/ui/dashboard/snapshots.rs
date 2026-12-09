@@ -78,7 +78,7 @@ pub(super) fn config() -> Config {
     .unwrap()
 }
 
-fn report(zone: usize, outcome: Outcome) -> Report {
+pub(super) fn report(zone: usize, outcome: Outcome) -> Report {
     Report {
         zone: Some(zone),
         name: format!("Zone {}", zone + 1),
@@ -182,10 +182,23 @@ fn render_to(
     size: Vec2,
     setup: impl FnOnce(&mut Dashboard),
 ) {
+    render_with(directory, name, theme, size, setup, |_| {});
+}
+
+/// `after` runs on the harness once the editor has been laid out, e.g. to move the focus.
+fn render_with(
+    directory: &str,
+    name: &str,
+    theme: Theme,
+    size: Vec2,
+    setup: impl FnOnce(&mut Dashboard),
+    after: impl FnOnce(&mut Harness<'_, Dashboard>),
+) {
     let mut dashboard = dashboard(PathBuf::new());
     setup(&mut dashboard);
     let mut harness = harness_sized(dashboard, theme, size);
     harness.run_steps(2);
+    after(&mut harness);
     let image = harness.render().expect("render with a wgpu adapter");
     image.save(png_path(directory, name)).unwrap();
 }
@@ -200,7 +213,7 @@ fn png_path(directory: &str, name: &str) -> PathBuf {
 fn render_icons(name: &str, theme: Theme) {
     let mut installed = false;
     let mut harness = Harness::builder()
-        .with_size(Vec2::new(720.0, 480.0))
+        .with_size(Vec2::new(960.0, 560.0))
         .build_state(
             move |ctx, _: &mut ()| {
                 if !installed {
@@ -222,12 +235,15 @@ fn render_icons(name: &str, theme: Theme) {
                                             icon.ui(ui, 16.0, p.text_primary);
                                             icon.ui(ui, 20.0, p.accent);
                                         });
-                                        ui.label(
-                                            theme::text(theme::Role::Caption, icon.name())
-                                                .color(p.text_muted),
+                                        ui.add(
+                                            egui::Label::new(
+                                                theme::text(theme::Role::Caption, icon.name())
+                                                    .color(p.text_muted),
+                                            )
+                                            .wrap_mode(egui::TextWrapMode::Extend),
                                         );
                                     });
-                                    if index % 6 == 5 {
+                                    if index % 8 == 7 {
                                         ui.end_row();
                                     }
                                 }
@@ -334,6 +350,22 @@ fn render_ui_snapshots() {
         render(&format!("edit-{suffix}"), theme, |_| {});
         render(&format!("launching-{suffix}"), theme, launching);
         render(&format!("failed-{suffix}"), theme, failed);
+        render_with(
+            "target/ui-snapshots",
+            &format!("zone-focused-{suffix}"),
+            theme,
+            Vec2::new(1280.0, 800.0),
+            |_| {},
+            |harness| {
+                use egui_kittest::kittest::Queryable;
+                harness
+                    .get_all_by_label("Zone 2 · Ptyxis")
+                    .next()
+                    .unwrap()
+                    .focus();
+                harness.run_steps(3);
+            },
+        );
         render(&format!("aborted-{suffix}"), theme, aborted);
         render(&format!("picker-{suffix}"), theme, picker);
         render(&format!("recording-{suffix}"), theme, recording);

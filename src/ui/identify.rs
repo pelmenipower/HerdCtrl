@@ -176,7 +176,7 @@ fn session(
                 .filter(|window| window.pid == pid && !known.contains(&window.id))
                 .collect();
             if windows.len() > 1 {
-                return Err("Could not associate a monitor label with its window".into());
+                return Err("Could not associate a display label with its window".into());
             }
             if let Some(window) = windows.into_iter().next() {
                 break window;
@@ -191,11 +191,11 @@ fn session(
         let x = monitor
             .x
             .checked_add(((monitor.width - width) / 2) as i32)
-            .ok_or("Invalid monitor coordinates")?;
+            .ok_or("Invalid display coordinates")?;
         let y = monitor
             .y
             .checked_add(((monitor.height - height) / 2) as i32)
-            .ok_or("Invalid monitor coordinates")?;
+            .ok_or("Invalid display coordinates")?;
         backend.position(&window, monitor, (x, y, width, height))?;
         known.insert(window.id.clone());
         placed.push(Placement {
@@ -262,7 +262,7 @@ pub fn run_helper(raw: &str) -> Result<(), Box<dyn std::error::Error>> {
                 || label.height == 0
         })
     {
-        return Err("Invalid monitor labels".into());
+        return Err("Invalid display labels".into());
     }
     let (tx, commands) = mpsc::channel();
     thread::spawn(move || {

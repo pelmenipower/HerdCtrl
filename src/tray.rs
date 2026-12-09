@@ -447,7 +447,7 @@ pub fn run() -> Result<(), String> {
                             icon.update(|state| state.views = views);
                         }
                     }
-                    Err(e) => notifier.show("Layouts could not be loaded", &e),
+                    Err(e) => notifier.show("Workspaces could not be loaded", &e),
                 }
             }
         }

@@ -122,7 +122,7 @@ impl Config {
                     || !zone.bounds.valid()
                 {
                     return Err(format!(
-                        "Invalid name, monitor or bounds in {} / {}",
+                        "Invalid name, display or bounds in {} / {}",
                         view.name, zone.name
                     ));
                 }

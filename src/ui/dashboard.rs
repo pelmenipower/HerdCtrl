@@ -89,8 +89,13 @@ pub struct Dashboard {
     identify_return_focus: bool,
     /// Workspace waiting for the delete confirmation.
     confirm_delete: Option<usize>,
-    /// Zone waiting for the delete confirmation.
-    confirm_delete_zone: Option<usize>,
+    /// (workspace, zone) waiting for the delete confirmation.
+    confirm_delete_zone: Option<(usize, usize)>,
+    /// Widget that had the focus at the end of the previous frame; egui drops the focus on
+    /// Esc before `update` runs, so the Esc chain must look at the frame before.
+    focus_last_frame: Option<egui::Id>,
+    /// A click or selection in the card or the sequence happened this frame.
+    work_clicked: bool,
     hotkey_recorder: Recorder,
     appearance: Appearance,
     system_theme: Option<Theme>,
@@ -187,6 +192,8 @@ impl Dashboard {
             identify_return_focus: false,
             confirm_delete: None,
             confirm_delete_zone: None,
+            focus_last_frame: None,
+            work_clicked: false,
             hotkey_recorder: Recorder::default(),
             appearance,
             system_theme: None,
@@ -383,10 +390,12 @@ impl Dashboard {
     /// Updates the run and writes the report to the event log. Only reports that change a
     /// zone are logged; an aborted zone has no entry of its own.
     fn apply_report(&mut self, report: &Report) {
-        let before = self.run.as_ref().map(|run| run.states.clone());
-        if let Some(run) = &mut self.run {
-            run.apply(report);
-        }
+        // Late reports of a deleted or forgotten run change nothing and are not logged.
+        let Some(run) = &mut self.run else {
+            return;
+        };
+        let before = Some(run.states.clone());
+        run.apply(report);
         let (zone, after) = match (&before, &self.run) {
             (Some(before), Some(run)) => {
                 let changed = before.iter().zip(&run.states).find(|(a, b)| a != b);
@@ -446,8 +455,7 @@ impl Dashboard {
                 || self.confirm_delete.is_some()
                 || self.confirm_delete_zone.is_some()
                 || self.app_picker.is_some(),
-            // Two separate context reads; nesting them would deadlock the context.
-            focused: ctx.memory(|memory| memory.focused().is_some()),
+            focused: self.focus_last_frame.is_some(),
             dragging: ctx.dragged_id().is_some(),
             overlay: overlay && self.inspector_wanted(ctx.screen_rect().width()),
             running: self.is_running(),
@@ -592,8 +600,13 @@ impl Dashboard {
         if self.valid_zone().is_none() {
             self.selected_zone = None;
         }
+        self.work_clicked = false;
         let mut actions = Vec::new();
-        if !self.hotkey_recorder.is_recording() {
+        let modal_open = self.close_dialog
+            || self.confirm_delete.is_some()
+            || self.confirm_delete_zone.is_some()
+            || self.app_picker.is_some();
+        if !self.hotkey_recorder.is_recording() && !modal_open {
             if let Some(action) = actions::shortcut_action(ctx, &self.action_state()) {
                 actions.push(action);
             }
@@ -679,6 +692,7 @@ impl Dashboard {
         for action in actions {
             self.run(action, ctx);
         }
+        self.focus_last_frame = ctx.memory(|memory| memory.focused());
     }
 
     fn footer_model(&self) -> FooterModel {
@@ -852,6 +866,8 @@ impl Dashboard {
         });
         if self.selected_zone.is_some() && (self.selected_zone != selected_before || clicked_work) {
             self.inspector_dismissed = false;
+            // The same click must not count as "outside" for the overlay inspector.
+            self.work_clicked = true;
         }
         if let Some(index) = added_zone {
             self.app_picker = Some(AppPicker::new(self.selected_view, index));
@@ -887,7 +903,7 @@ impl Dashboard {
                 },
             ));
         });
-        if outside {
+        if outside && !self.work_clicked {
             self.inspector_dismissed = true;
         }
         let Some(outcome) = outcome else {

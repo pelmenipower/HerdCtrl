@@ -55,7 +55,7 @@ impl Dashboard {
     }
 
     pub(super) fn show_delete_zone_dialog(&mut self, ctx: &egui::Context) {
-        let Some(index) = self.confirm_delete_zone else {
+        let Some((view, index)) = self.confirm_delete_zone else {
             return;
         };
         let p = theme::palette(ctx);
@@ -82,7 +82,7 @@ impl Dashboard {
         });
         if confirmed {
             self.confirm_delete_zone = None;
-            self.delete_zone(index);
+            self.delete_zone(view, index);
         } else if cancelled || response.should_close() {
             self.confirm_delete_zone = None;
         }

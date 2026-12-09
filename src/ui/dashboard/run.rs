@@ -106,7 +106,13 @@ impl Dashboard {
             Action::SetAppearance(appearance) => {
                 self.appearance = appearance;
                 ctx.set_theme(appearance.theme(self.system_theme));
-                if let Err(e) = theme::store_appearance(appearance) {
+                // Tests never write the user's ui.json.
+                let stored = if cfg!(test) {
+                    Ok(())
+                } else {
+                    theme::store_appearance(appearance)
+                };
+                if let Err(e) = stored {
                     self.events
                         .push(Level::Err, format!("Appearance not saved: {e}"));
                 }
@@ -207,12 +213,12 @@ impl Dashboard {
         if self.is_running() {
             self.events.push(Level::Info, WAIT_FOR_LAUNCH);
         } else {
-            self.confirm_delete_zone = Some(zone);
+            self.confirm_delete_zone = Some((self.selected_view, zone));
         }
     }
 
-    pub(super) fn delete_zone(&mut self, zone: usize) {
-        let Some(view) = self.config.views.get_mut(self.selected_view) else {
+    pub(super) fn delete_zone(&mut self, view_index: usize, zone: usize) {
+        let Some(view) = self.config.views.get_mut(view_index) else {
             return;
         };
         if zone >= view.zones.len() {
@@ -225,7 +231,7 @@ impl Dashboard {
         if self
             .app_picker
             .as_ref()
-            .is_some_and(|picker| picker.view == self.selected_view)
+            .is_some_and(|picker| picker.view == view_index)
         {
             self.app_picker = None;
         }
