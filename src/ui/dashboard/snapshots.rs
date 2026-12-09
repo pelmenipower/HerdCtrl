@@ -307,6 +307,54 @@ fn picker(d: &mut Dashboard) {
     d.app_picker = Some(AppPicker::new(0, 1));
 }
 
+/// A 48 × 48 test icon: 4 px transparent margin, a 2 px ring at alpha 128, an opaque core in `color`.
+fn sample_icon(color: [u8; 4]) -> AppIcon {
+    const SIDE: usize = 48;
+    let mut rgba = vec![0u8; SIDE * SIDE * 4];
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let edge = x.min(y).min(SIDE - 1 - x).min(SIDE - 1 - y);
+            let alpha = match edge {
+                0..=3 => continue,
+                4..=5 => 128,
+                _ => 255,
+            };
+            let at = (y * SIDE + x) * 4;
+            rgba[at..at + 3].copy_from_slice(&color[..3]);
+            rgba[at + 3] = alpha;
+        }
+    }
+    AppIcon::new(SIDE as u32, SIDE as u32, rgba).unwrap()
+}
+
+/// Sends icons for Zen Browser and Ptyxis through a fresh `icons_rx`, so the harness context
+/// uploads them in `poll`.
+fn with_icons(d: &mut Dashboard) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    tx.send(vec![
+        (
+            "zen".to_string(),
+            sample_icon(crate::ui::theme::tokens::dark::STATUS_OK),
+        ),
+        (
+            "org.gnome.Ptyxis".to_string(),
+            sample_icon(crate::ui::theme::tokens::dark::STATUS_ERROR),
+        ),
+    ])
+    .unwrap();
+    d.icons_rx = rx;
+}
+
+fn icons_picker(d: &mut Dashboard) {
+    with_icons(d);
+    picker(d);
+}
+
+fn icons_inspector(d: &mut Dashboard) {
+    with_icons(d);
+    d.selected_zone = Some(0);
+}
+
 fn recording(d: &mut Dashboard) {
     d.hotkey_recorder = Recorder::recording();
     d.dirty = true;
@@ -386,6 +434,8 @@ fn render_ui_snapshots() {
             |_| {},
         );
         render_icons(&format!("icons-{suffix}"), theme);
+        render(&format!("icons-picker-{suffix}"), theme, icons_picker);
+        render(&format!("icons-inspector-{suffix}"), theme, icons_inspector);
     }
 }
 
