@@ -377,6 +377,7 @@ Branch `feature/windows-store-apps`, Windows 11 Enterprise 10.0.26100 (German in
 
 - `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` (Windows and Linux target) clean; `cargo test --locked`: 321 passed, 11 ignored. No test starts a program or activates an app; `activate` rejects anything that is not an AUMID before any COM call.
 - Apps folder enumeration, read only (`cargo test --release --locked windows_real_apps_folder_lists_packaged_apps -- --ignored --nocapture`, three runs in one process): 24 packaged apps in 459 / 532 / 413 ms (debug profile: 1,772 / 1,279 / 1,705 ms). Because this is above 300 ms, the launcher reads the Apps folder only when a zone holds a packaged app (`is_packaged_id`); the editor reads it on the discovery worker.
+- Release binary (`cargo build --release --locked`, Windows): 7,853,056 bytes (design-v1: 7,840,256).
 - `Cargo.lock` unchanged; two `windows` crate features added (`Win32_UI_Shell_PropertiesSystem`, `Win32_Storage_Packaging_Appx`).
 
 Not yet verified: starting and placing a Store app on a real desktop. `scripts/check-windows.ps1 -StoreProbe -ConfirmRealWindows` (isolated configuration; opens Notepad and Calculator) covers Notepad closed, Notepad already open, and Calculator (window drawn by `ApplicationFrameHost`) as a measurement. It opens real windows and runs only when the user starts it.
