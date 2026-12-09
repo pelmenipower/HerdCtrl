@@ -20,6 +20,9 @@ pub struct Identity {
     pub desktop_file: Option<PathBuf>,
     /// `HERDCTRL_TERMINAL_COMMAND` (Linux only).
     pub terminal_command: Option<String>,
+    /// AppUserModelID of a packaged process (Windows; `None` for unpackaged processes and on Linux).
+    #[allow(dead_code)] // W1 only: T4 removes it.
+    pub aumid: Option<String>,
 }
 
 /// Adds `root` and every process descending from it to `known`; keeps earlier entries.
@@ -110,7 +113,7 @@ pub fn quiet(command: &mut Command) -> &mut Command {
 pub enum Child {
     Std(std::process::Child),
     #[cfg(windows)]
-    Console(platform::ConsoleChild),
+    Handle(platform::ProcessHandle),
 }
 
 impl Child {
@@ -118,7 +121,7 @@ impl Child {
         match self {
             Self::Std(child) => child.id(),
             #[cfg(windows)]
-            Self::Console(child) => child.id(),
+            Self::Handle(child) => child.id(),
         }
     }
 
@@ -126,7 +129,7 @@ impl Child {
         match self {
             Self::Std(child) => child.wait(),
             #[cfg(windows)]
-            Self::Console(child) => child.wait(),
+            Self::Handle(child) => child.wait(),
         }
     }
 }
@@ -136,15 +139,39 @@ impl Child {
 pub fn spawn(command: &mut Command) -> std::io::Result<Child> {
     #[cfg(windows)]
     if super::windows::is_console_host(command.get_program()) {
-        return platform::spawn_console(command).map(Child::Console);
+        return platform::spawn_console(command).map(Child::Handle);
     }
     quiet(command).spawn().map(Child::Std)
+}
+
+/// Starts the packaged app `aumid` through the shell's activation manager and returns the process
+/// the shell reports (an already running app reports its existing process). Blocking (COM,
+/// out-of-process call): worker threads only. Linux: always `ErrorKind::Unsupported`.
+#[allow(dead_code)] // W1 only: T4 removes it.
+pub fn activate(aumid: &str) -> std::io::Result<Child> {
+    #[cfg(windows)]
+    return platform::activate(aumid).map(Child::Handle);
+    #[cfg(target_os = "linux")]
+    return {
+        let _ = aumid;
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "packaged apps start only on Windows",
+        ))
+    };
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::ffi::OsStr;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn activate_is_unsupported_on_linux() {
+        let error = activate("Vendor.App_abc!App").err().unwrap();
+        assert_eq!(error.kind(), std::io::ErrorKind::Unsupported);
+    }
 
     #[test]
     fn same_executable_follows_the_platform_rules() {

@@ -219,6 +219,7 @@ pub fn identity(pid: u32) -> Identity {
             .and_then(|path| fs::canonicalize(path).ok()),
         terminal_command: variable(b"HERDCTRL_TERMINAL_COMMAND=")
             .and_then(|value| String::from_utf8(value.to_vec()).ok()),
+        aumid: None,
     }
 }
 
