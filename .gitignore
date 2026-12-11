@@ -1,2 +1,4 @@
 /target/
 *.tmp
+# Local pipeline ledgers and research notes
+/.superpowers/

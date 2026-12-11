@@ -1,6 +1,6 @@
 # HerdCtrl – Handbuch
 
-<img src="../assets/HerdCtrl-Iconset/png/herdctrl-96.png" width="96" alt="HerdCtrl">
+<img src="../assets/HerdCtrl-Iconset/herdctrl.png" width="96" alt="HerdCtrl">
 
 Ausführliche Beschreibung von HerdCtrl. Der Kurzüberblick steht in der [README](../README.md). English version: [manual.md](manual.md).
 
@@ -395,6 +395,8 @@ Unter Windows gilt das mit einer anderen Shell und einer Einschränkung für Ein
 
 Die Seite **Displays** (Navigation unten, oder **Show displays** in der Palette) zeigt, was HerdCtrl über deine Bildschirme weiß.
 
+<img src="images/screenshot-displays.png" alt="Die Seite Displays mit vier Bildschirmen, Auflösung, Skalierung, Arbeitsbereich und Position" width="100%">
+
 - **Session:** die Sitzung (zum Beispiel `X11`, `GNOME 50 · Wayland` oder *Wayland · unsupported*), ihr Zustand (zum Beispiel *GNOME extension connected*) und unter GNOME die Anzeige *Extension connected*. Ein Display-Fehler steht hier in Rot.
 - **Identify displays** zeigt ein paar Sekunden lang eine große Nummer auf jedem Bildschirm. **Hide numbers** (Werkzeugleiste) blendet sie früher aus. **Refresh displays** liest die Bildschirme neu ein, nachdem du die Anordnung geändert hast.
 - **Tabelle:** `#`, Name (der Anschluss, zum Beispiel `DP-5`), Auflösung (`1920 × 1200`), Skalierung (`125 %`), Arbeitsbereich (`1920 × 1160`) und Position (`1920, 0`).
@@ -480,6 +482,8 @@ Startet der Tray einen Workspace, bleiben erfolgreiche Platzierungen still, und 
 Programme, die sich selbst aktualisieren (die laufende Programmdatei erscheint als *(deleted)*), erkennt HerdCtrl weiter über den Desktop-Eintrag, aus dem sie gestartet wurden.
 
 ## Command Palette
+
+<img src="images/screenshot-command-palette.png" alt="Die Command Palette mit Start- und Workspace-Aktionen und ihren Kürzeln" width="100%">
 
 Drücke **Strg+K** oder klicke auf das Suchfeld im Header (*Search actions…*). Tippe ein paar Buchstaben dessen, was du willst (zum Beispiel `log`), bewege dich mit **↑** und **↓** und drücke **Enter**. **Esc**, ein Klick daneben oder nochmals **Strg+K** schließt die Palette. Ohne Treffer steht dort *No matching action*. Nicht verfügbare Aktionen erscheinen abgedunkelt und tun nichts.
 

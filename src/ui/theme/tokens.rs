@@ -1,4 +1,4 @@
-//! HerdCtrl design tokens from the design kit (DESIGN.md, 2026-12-09); colors are RGBA.
+//! HerdCtrl design tokens from the design kit (docs/design/DESIGN.md, 2026-12-09); colors are RGBA.
 //! `STATUS_ERROR_SOFT` is added here: DESIGN.md asks for red at 10 % on failed zones.
 #![allow(dead_code)]
 

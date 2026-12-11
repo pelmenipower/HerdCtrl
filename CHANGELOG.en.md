@@ -4,6 +4,11 @@ All notable changes to HerdCtrl. Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md).
 
 ## [Unreleased]
 
+### Documentation
+
+- Changed: the README is reorganised (why, features by topic, gallery, install, documentation). The gallery shows the new editor at 2× (2560 × 1600) and adds the command palette and the Displays page; both manuals show the new images.
+- Removed: unused icon files (`herdctrl.icns`, the 16 PNG sizes under `png/`, the unedited raw artwork). The design brief is now versioned as `docs/design/DESIGN.md`.
+
 ### Interface
 
 - New: the application picker and the inspector show each application's icon (the shell icon on Windows, a PNG from the icon theme on Linux). Icons load in the background after the list; without an icon the letter tile stays. Limit: on Linux, apps whose icon is only an SVG keep the letter.

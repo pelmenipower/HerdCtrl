@@ -1,6 +1,6 @@
 # HerdCtrl – Designsystem „Command Center in Grün und Gold“
 
-Verbindliche Regeln für jede Oberfläche des Editors. Quelle der Gestaltung ist `DESIGN.md` (Stand v1, 2026-12-09, Datei des Benutzers in der Repo-Wurzel, unversioniert). **Quelle der Werte im Code** ist `src/ui/theme/tokens.rs` (Farben, Maße, Bewegung, wörtlich aus dem Kit, dazu `STATUS_ERROR_SOFT`) und `src/ui/theme.rs` (`Palette`, Textstile, Bausteine, Bewegung). Diese Datei beschreibt, wofür die Werte da sind, und hält die Abweichungen von `DESIGN.md` fest. Bei Widerspruch gilt diese Datei, dann `DESIGN.md`.
+Verbindliche Regeln für jede Oberfläche des Editors. Quelle der Gestaltung ist [`DESIGN.md`](design/DESIGN.md) (Stand v1, 2026-12-09). **Quelle der Werte im Code** ist `src/ui/theme/tokens.rs` (Farben, Maße, Bewegung, wörtlich aus dem Kit, dazu `STATUS_ERROR_SOFT`) und `src/ui/theme.rs` (`Palette`, Textstile, Bausteine, Bewegung). Diese Datei beschreibt, wofür die Werte da sind, und hält die Abweichungen von `DESIGN.md` fest. Bei Widerspruch gilt diese Datei, dann `DESIGN.md`.
 
 ## Leitgedanken
 

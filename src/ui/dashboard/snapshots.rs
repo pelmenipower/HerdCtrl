@@ -149,20 +149,33 @@ pub(super) fn harness_sized<'a>(
     theme: Theme,
     size: Vec2,
 ) -> Harness<'a, Dashboard> {
+    harness_scaled(dashboard, theme, size, 1.0)
+}
+
+/// Like `harness_sized`, drawn at `scale` physical pixels per point.
+fn harness_scaled<'a>(
+    dashboard: Dashboard,
+    theme: Theme,
+    size: Vec2,
+    scale: f32,
+) -> Harness<'a, Dashboard> {
     let mut installed = false;
-    let mut harness = Harness::builder().with_size(size).build_state(
-        move |ctx, dashboard: &mut Dashboard| {
-            if installed {
-                dashboard.ui(ctx);
-            } else {
-                theme::install(ctx);
-                ctx.set_theme(theme);
-                theme::set_reduced_motion(ctx, true);
-                installed = true;
-            }
-        },
-        dashboard,
-    );
+    let mut harness = Harness::builder()
+        .with_size(size)
+        .with_pixels_per_point(scale)
+        .build_state(
+            move |ctx, dashboard: &mut Dashboard| {
+                if installed {
+                    dashboard.ui(ctx);
+                } else {
+                    theme::install(ctx);
+                    ctx.set_theme(theme);
+                    theme::set_reduced_motion(ctx, true);
+                    installed = true;
+                }
+            },
+            dashboard,
+        );
     harness.run_steps(2);
     harness
 }
@@ -196,9 +209,21 @@ fn render_with(
     setup: impl FnOnce(&mut Dashboard),
     after: impl FnOnce(&mut Harness<'_, Dashboard>),
 ) {
+    render_scaled(directory, name, theme, size, 1.0, setup, after);
+}
+
+fn render_scaled(
+    directory: &str,
+    name: &str,
+    theme: Theme,
+    size: Vec2,
+    scale: f32,
+    setup: impl FnOnce(&mut Dashboard),
+    after: impl FnOnce(&mut Harness<'_, Dashboard>),
+) {
     let mut dashboard = dashboard(PathBuf::new());
     setup(&mut dashboard);
-    let mut harness = harness_sized(dashboard, theme, size);
+    let mut harness = harness_scaled(dashboard, theme, size, scale);
     harness.run_steps(2);
     after(&mut harness);
     let image = harness.render().expect("render with a wgpu adapter");
@@ -439,17 +464,29 @@ fn render_ui_snapshots() {
     }
 }
 
-/// Regenerates the README and manual gallery. Review every image before committing it.
+/// Regenerates the README and manual gallery at 2× (2560 × 1600 pixels), so the images stay
+/// sharp on high-density screens. Review every image before committing it.
 #[test]
 #[ignore = "needs a GPU adapter; overwrites the PNGs in docs/images"]
 fn render_docs_screenshots() {
-    let docs = "docs/images";
-    let size = Vec2::new(1280.0, 800.0);
-    render_to(docs, "screenshot-editor", Theme::Dark, size, |_| {});
-    render_to(docs, "screenshot-editor-light", Theme::Light, size, |_| {});
-    render_to(docs, "screenshot-launching", Theme::Dark, size, launching);
-    render_to(docs, "screenshot-launch-failed", Theme::Light, size, failed);
-    render_to(docs, "screenshot-app-picker", Theme::Dark, size, picker);
-    render_to(docs, "screenshot-hotkey", Theme::Dark, size, recording);
-    render_to(docs, "screenshot-first-run", Theme::Light, size, first_run);
+    let docs = |name: &str, theme: Theme, setup: fn(&mut Dashboard)| {
+        render_scaled(
+            "docs/images",
+            name,
+            theme,
+            Vec2::new(1280.0, 800.0),
+            2.0,
+            setup,
+            |_| {},
+        );
+    };
+    docs("screenshot-editor", Theme::Dark, |_| {});
+    docs("screenshot-editor-light", Theme::Light, |_| {});
+    docs("screenshot-launching", Theme::Dark, launching);
+    docs("screenshot-launch-failed", Theme::Light, failed);
+    docs("screenshot-app-picker", Theme::Dark, picker);
+    docs("screenshot-command-palette", Theme::Dark, palette_open);
+    docs("screenshot-displays", Theme::Dark, displays);
+    docs("screenshot-hotkey", Theme::Dark, recording);
+    docs("screenshot-first-run", Theme::Light, first_run);
 }

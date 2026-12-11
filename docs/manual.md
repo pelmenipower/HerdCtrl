@@ -1,6 +1,6 @@
 # HerdCtrl – User guide
 
-<img src="../assets/HerdCtrl-Iconset/png/herdctrl-96.png" width="96" alt="HerdCtrl">
+<img src="../assets/HerdCtrl-Iconset/herdctrl.png" width="96" alt="HerdCtrl">
 
 Complete description of HerdCtrl. The short overview is in the [README](../README.md). Deutsche Fassung: [handbuch.md](handbuch.md).
 
@@ -385,6 +385,8 @@ On Windows the same applies with a different shell and a restriction on Command 
 
 The **Displays** page (navigation, bottom, or **Show displays** in the palette) shows what HerdCtrl knows about your screens.
 
+<img src="images/screenshot-displays.png" alt="The Displays page with four displays, their resolution, scale, work area and position" width="100%">
+
 - **Session:** the session (for example `X11`, `GNOME 50 · Wayland` or *Wayland · unsupported*), its state (for example *GNOME extension connected*) and, on GNOME, the pill *Extension connected*. A display error appears here in red.
 - **Identify displays** shows a large number on every screen for a few seconds. **Hide numbers** (toolbar) removes them early. **Refresh displays** reads the displays again after you change the arrangement.
 - **Table:** `#`, name (the connector, for example `DP-5`), resolution (`1920 × 1200`), scale (`125 %`), work area (`1920 × 1160`) and position (`1920, 0`).
@@ -470,6 +472,8 @@ When a launch is started from the tray, successful placements stay quiet, and er
 Apps that update themselves (the running binary shows as *(deleted)*) are still recognized through the desktop entry they were launched from.
 
 ## Command palette
+
+<img src="images/screenshot-command-palette.png" alt="The command palette with launch and workspace actions and their shortcuts" width="100%">
 
 Press **Ctrl+K** or click the search field in the header (*Search actions…*). Type a few letters of what you want (for example `log`), move with **↑** and **↓**, and press **Enter**. **Esc**, a click outside or **Ctrl+K** again closes the palette. Without a match it says *No matching action*. Unavailable actions are shown dimmed and do nothing.
 

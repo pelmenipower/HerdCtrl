@@ -4,6 +4,11 @@ Alle nennenswerten Änderungen an HerdCtrl. English version: [CHANGELOG.en.md](C
 
 ## [Unveröffentlicht]
 
+### Dokumentation
+
+- Geändert: Die README ist neu gegliedert (Nutzen, Funktionen nach Themen, Galerie, Installation, Dokumentation). Die Galerie zeigt den neuen Editor in doppelter Auflösung (2560 × 1600) und kommt um die Command Palette und die Seite Displays dazu; beide Handbücher zeigen die neuen Bilder.
+- Entfernt: ungenutzte Icon-Dateien (`herdctrl.icns`, die 16 PNG-Größen unter `png/`, die unbearbeitete Rohgrafik). Die Gestaltungsvorlage liegt jetzt versioniert unter `docs/design/DESIGN.md`.
+
 ### Oberfläche
 
 - Neu: Die Anwendungsauswahl und der Inspector zeigen das Icon jeder Anwendung (unter Windows das Shell-Icon, unter Linux ein PNG aus dem Icon-Theme). Die Icons laden nach der Liste im Hintergrund; ohne Icon bleibt die Buchstabenkachel. Grenze: Unter Linux zeigen Anwendungen mit reinem SVG-Icon weiter den Buchstaben.

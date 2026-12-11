@@ -153,7 +153,7 @@ Läuft der Tray nach 5 s noch, melde es als Fehler. Fremde HerdCtrl-Prozesse des
 
 ### Snapshots
 
-`cargo test --locked render_ui_snapshots -- --ignored` läuft unter Windows über `egui_kittest` mit DX12 (ohne GPU über den Software-Adapter WARP) und schreibt nach `target\ui-snapshots\`. Bilder mit dem Read-Tool ansehen. `render_docs_screenshots` und die Galerie bleiben Linux: Windows-Bilder nicht nach `docs/images/` übernehmen.
+`cargo test --locked render_ui_snapshots -- --ignored` läuft unter Windows über `egui_kittest` mit DX12 (ohne GPU über den Software-Adapter WARP) und schreibt nach `target\ui-snapshots\`. Bilder mit dem Read-Tool ansehen. `render_docs_screenshots` läuft auf beiden Systemen und schreibt die Galerie in doppelter Auflösung (2560 × 1600) nach `docs/images/`. Die Bilder zeigen die Sitzung des Systems, auf dem sie entstehen (Displays-Seite, Erststart-Karte); die Galerie von 2026-12-11 stammt von Windows.
 
 ### Prüfskripte
 
