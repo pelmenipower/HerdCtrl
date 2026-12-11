@@ -356,3 +356,45 @@ Method and results, branch `feature/windows-port`, Windows 11 Enterprise 10.0.26
 - UI snapshots (`render_ui_snapshots`, DX12) render all 14 images; checked by eye.
 
 Not yet verified: `herdctrl --version` in an interactive `cmd.exe`/PowerShell (AttachConsole); mixed-DPI placement and moving between monitors with different scale; tray icon appearance, menu and balloon on the real taskbar; Explorer restart; autostart from the real Run key at login; elevated windows and hung windows; `irm … | iex` against a real release; WARP adapter on the CI runner.
+
+## Command Center interface (design-v1) — 2026-12-09
+
+Branch `feature/design-v1`, Windows 11 Enterprise 10.0.26100, Rust stable 1.100.1 MSVC, same three-monitor desktop as on 2026-12-08. Linux code was compiled with `cargo clippy --all-targets --target x86_64-unknown-linux-gnu`; Linux tests run in CI.
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` (Windows and Linux target) clean; `cargo test --locked`: 307 passed, 10 ignored. New tests cover the icon set against `assets/icons` (48 SVGs), glyph coverage of the Plex fonts, soft colours and the placing pulse blended like CSS in both themes, text contrast with `status_text`, window regions down to 960 × 600, the palette filter and keyboard, the Esc order, shortcuts blocked under dialogs, abort (no process ended, nothing moved after an abort, late reports of an old run ignored), keyboard nudging and corner resizing on the map, and the scrolled launch sequence.
+- Release binary (`cargo build --release --locked`, Windows): 7,840,256 bytes (2026-12-08: 7,808,512). Fonts: IBM Plex 1,009,244 bytes replace Inter and JetBrains Mono (1,105,284 bytes); the icon set adds no crate. `Cargo.lock` unchanged.
+- Startup and memory, measured with a scratch PowerShell script: the release editor started with an empty `XDG_CONFIG_HOME`, a test registry root and `HERDCTRL_NO_UPDATE_CHECK=1`; time from `Process.Start` until the main window is visible (not the first rendered frame), working set one second later; the script ended only its own process.
+  - wgpu (DX12), 5 runs: first run 9,741 ms (first start of the new executable, Defender scan), then 80.06 / 62.57 / 48.96 / 49.88 ms; working set 266,192–269,572 KiB.
+  - Glow, 3 runs: 73.82 / 83.22 / 50.79 ms; working set 99,240–103,492 KiB.
+  - Unchanged from 2026-12-08: the < 100 ms start is met on warm starts here; the < 30 MB memory target is not met (GPU driver DLLs in the working set).
+- UI snapshots (`render_ui_snapshots`, DX12): 32 images (edit, launching, failed, aborted, picker, recording, first-run, update, empty workspace, palette open, log open, displays, settings, overlay at 960 × 600, icon sheet, focused zone; dark and light) and the gallery (`render_docs_screenshots`, 7 images) checked by eye after the fix wave. The gallery in `docs/images` is not replaced: it is rendered on Linux (run-app rule), so it still shows the old interface until it is re-rendered there. Found and fixed by looking: soft fills drawn about 42 % strong (premultiplied in linear space), inspector fields and map captions running over their panels at 960 px, the map painting over the launch sequence, and the `Ctrl S` chip stretched to the header height.
+
+Not yet verified: the editor on Linux (X11 and GNOME/Wayland) by eye, the light theme on a real desktop, reduced motion read from the GNOME settings portal and from Windows client-area animations on a real desktop, keyboard and screen-reader use on a real desktop, and the GNOME extension text "Workspace n" (takes effect after reinstalling the extension and logging in again).
+
+## Store apps on Windows — 2026-12-09
+
+Branch `feature/windows-store-apps`, Windows 11 Enterprise 10.0.26100 (German interface), Rust stable 1.100.1 MSVC. Linux code was compiled with `cargo clippy --all-targets --target x86_64-unknown-linux-gnu`; Linux tests run in CI.
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` (Windows and Linux target) clean; `cargo test --locked`: 321 passed, 11 ignored. No test starts a program or activates an app; `activate` rejects anything that is not an AUMID before any COM call.
+- Apps folder enumeration, read only (`cargo test --release --locked windows_real_apps_folder_lists_packaged_apps -- --ignored --nocapture`, three runs in one process): 24 packaged apps in 459 / 532 / 413 ms (debug profile: 1,772 / 1,279 / 1,705 ms). Because this is above 300 ms, the launcher reads the Apps folder only when a zone holds a packaged app (`is_packaged_id`); the editor reads it on the discovery worker.
+- Release binary (`cargo build --release --locked`, Windows): 7,853,056 bytes (design-v1: 7,840,256).
+- `Cargo.lock` unchanged; two `windows` crate features added (`Win32_UI_Shell_PropertiesSystem`, `Win32_Storage_Packaging_Appx`).
+
+Not yet verified: starting and placing a Store app on a real desktop. `scripts/check-windows.ps1 -StoreProbe -ConfirmRealWindows` (isolated configuration; opens Notepad and Calculator) covers Notepad closed, Notepad already open, and Calculator (window drawn by `ApplicationFrameHost`) as a measurement. It opens real windows and runs only when the user starts it.
+
+## Application icons — 2026-12-11
+
+Branch `feature/app-icons`, Windows 11 Enterprise 10.0.26100 (German interface), Rust stable 1.100.1 MSVC. Linux code was compiled with `cargo clippy --all-targets --target x86_64-unknown-linux-gnu`; Linux tests run in CI.
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` (Windows and Linux target) clean; `cargo test --locked`: 335 passed, 12 ignored. No test starts a program; only the `#[ignore]` tests read real icons.
+- Icon count and time (`cargo test --release --locked real_shell_icons_are_readable -- --ignored --nocapture`, two processes with two runs each, read only): 147 of 147 applications with an icon, 2,718 / 1,830 ms and 2,458 / 1,724 ms (first run of a process, then the second). All 147 apps in the list have a shell icon. The earlier probe in the validation (231 icons, 8.8 s cold, 4.0 s warm) read both Start menu roots without the de-duplication of `discover`, so the counts differ; the times are for the real code. The icons arrive on the discovery worker after the list; the window and the list do not wait for them.
+- GDI objects: no leak per call (probe in the validation: 0 → 41 after the first run, then constant over 231 calls); the test `shell_icons_release_their_bitmaps` keeps `GR_GDIOBJECTS` equal over repeated calls.
+- Working set, before and after, measured with a scratch PowerShell script: release editor started with an empty `XDG_CONFIG_HOME`, `HERDCTRL_REGISTRY_ROOT=Software\HerdCtrlTest\measure` and `HERDCTRL_NO_UPDATE_CHECK=1`, no interaction, working set 15 s after the main window was visible (icon run finished), 3 runs after one discarded warm-up run (first start of each new executable); the script ended only its own process. "Before" is the release build of `2f311fd` from a temporary `git worktree`, "after" the branch build (wgpu / DX12).
+  - Before: 268,192 / 269,936 / 270,488 KiB (warm-up 273,104). Window visible after 142 / 184 / 88 ms.
+  - After: 290,500 / 290,432 / 289,920 KiB (warm-up 291,456). Window visible after 80 / 77 / 64 ms. The warm-up run took 6,370 ms to show the window (first start of the new executable, probably a virus scan).
+  - Difference: about +20 MiB (+7.6 %): 147 textures of 48 × 48 px are only about 1.3 MiB, the rest is the shell's icon code and caches loaded into the process. The start times differ by less than the run-to-run spread; no icon work runs before the window. The < 30 MB target was already missed (103–270 MiB on Windows) and still is.
+- Release binary (`cargo build --release --locked`, Windows): 7,879,680 bytes (`2f311fd`: 7,853,056). `Cargo.lock` unchanged; no crate or feature added.
+- Linux icon coverage: not measured (no Linux desktop here). Run on a Linux desktop: `cargo test --locked linux_real_icons_are_readable -- --ignored --nocapture`.
+- Risk: `GetImage` loads the shell's icon code into the editor process and can take long for a `.lnk` whose target is on an unreachable network drive. Both affect only the worker; no program is started.
+
+Not yet verified: the icons on a real Linux desktop, and by eye on a real Windows desktop beyond the rendered snapshots.

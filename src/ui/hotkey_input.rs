@@ -16,6 +16,12 @@ impl Recorder {
         self.recording
     }
 
+    /// Starts recording, e.g. for `Action::RecordHotkey`.
+    pub fn start(&mut self) {
+        self.recording = true;
+        self.hint = None;
+    }
+
     #[cfg(test)]
     pub fn recording() -> Self {
         Self {
@@ -124,21 +130,20 @@ pub fn show(ui: &mut egui::Ui, recorder: &mut Recorder, hotkey: &mut String) -> 
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if recorder.recording {
-                    theme::dot(ui, p.danger);
+                    theme::status_dot(ui, p.status_error);
                     ui.label("Press the shortcut…");
-                    if theme::ghost(ui, "Cancel").clicked() {
+                    if theme::ghost_button(ui, None, "Cancel").clicked() {
                         *recorder = Recorder::default();
                     }
                 } else {
                     if hotkey.trim().is_empty() {
-                        ui.label(egui::RichText::new("No hotkey").color(p.muted));
+                        ui.label(egui::RichText::new("No hotkey").color(p.text_muted));
                     } else {
-                        for part in label(hotkey).split('+') {
-                            theme::kbd(ui, part);
-                        }
+                        theme::hotkey_chip(ui, &parts(hotkey));
                     }
-                    let record = theme::ghost(
+                    let record = theme::ghost_button(
                         ui,
+                        None,
                         if hotkey.trim().is_empty() {
                             "Record"
                         } else {
@@ -152,7 +157,7 @@ pub fn show(ui: &mut egui::Ui, recorder: &mut Recorder, hotkey: &mut String) -> 
                     if !hotkey.is_empty()
                         && ui
                             .add(
-                                egui::Button::new(egui::RichText::new("Clear").color(p.muted))
+                                egui::Button::new(egui::RichText::new("Clear").color(p.text_muted))
                                     .frame(false),
                             )
                             .clicked()
@@ -164,8 +169,8 @@ pub fn show(ui: &mut egui::Ui, recorder: &mut Recorder, hotkey: &mut String) -> 
         });
         if recorder.recording {
             let (text, color) = match recorder.hint {
-                Some(hint) => (hint, p.warn),
-                None => ("Hold modifiers, press a key · Esc cancels", p.muted),
+                Some(hint) => (hint, p.text_muted),
+                None => ("Hold modifiers, press a key · Esc cancels", p.text_muted),
             };
             ui.label(egui::RichText::new(text).size(12.0).color(color));
         }
@@ -194,13 +199,15 @@ fn modifiers(held: egui::Modifiers, super_key: bool) -> Modifiers {
     result
 }
 
-/// Readable form of a stored hotkey, e.g. `Super+Alt+KeyD` as `Super+Alt+D` (`Win+Alt+D` on Windows).
-fn label(hotkey: &str) -> String {
+/// Chip parts of a stored hotkey: `Super+Alt+KeyW` is `[SUPER_LABEL, "Alt", "W"]`; empty gives `[]`.
+pub fn parts(hotkey: &str) -> Vec<String> {
+    if hotkey.trim().is_empty() {
+        return Vec::new();
+    }
     hotkey
         .split('+')
         .map(|part| key_label(part.trim()))
-        .collect::<Vec<_>>()
-        .join("+")
+        .collect()
 }
 
 /// True when `hotkey` parses and has at least one modifier. A bare key would be grabbed system-wide.
@@ -357,8 +364,24 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(compose(modifiers(ctrl, false), Some("F5")), "Ctrl+F5");
-        assert_eq!(label("Super+Alt+KeyD"), format!("{SUPER_LABEL}+Alt+D"));
-        assert_eq!(label("Ctrl+Digit1"), "Ctrl+1");
+    }
+
+    #[test]
+    fn parts_read_as_chip_keys() {
+        assert_eq!(parts("Super+Alt+KeyW"), [SUPER_LABEL, "Alt", "W"]);
+        assert_eq!(parts("Ctrl+Digit1"), ["Ctrl", "1"]);
+        assert_eq!(parts("Ctrl+ArrowUp"), ["Ctrl", "ArrowUp"]);
+        assert_eq!(parts("Ctrl+Shift+KeyD").join(" "), "Ctrl Shift D");
+        assert!(parts("").is_empty());
+        assert!(parts("  ").is_empty());
+    }
+
+    #[test]
+    fn start_begins_recording() {
+        let mut recorder = Recorder::default();
+        assert!(!recorder.is_recording());
+        recorder.start();
+        assert!(recorder.is_recording());
     }
 
     #[test]

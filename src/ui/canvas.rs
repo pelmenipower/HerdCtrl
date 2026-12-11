@@ -1,19 +1,102 @@
-use super::theme::{self, Palette, Tone};
+use super::{
+    icons::Icon,
+    launch_run::ZoneState,
+    theme::{self, tokens, Palette, Role},
+};
 use crate::core::{
     config::{View, Zone},
     monitor::{Bounds, Monitor},
 };
-use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
-use std::collections::HashMap;
+use eframe::egui::{
+    self, Align2, Color32, EventFilter, Key, Modifiers, Pos2, Rect, Sense, Shape, Stroke,
+    StrokeKind, Vec2, WidgetInfo, WidgetType,
+};
+use std::{collections::HashMap, sync::Arc};
 
 mod docking;
 #[cfg(test)]
 mod tests;
 
+/// One keyboard step: 1 % of the work area.
+const STEP: f32 = 0.01;
+/// Smallest zone edge, as a fraction of the work area.
+const MIN_SIZE: f32 = 0.01;
+/// Side of a resize handle in px.
+const HANDLE: f32 = 10.0;
+/// Side of the dots drawn on a selected zone's corners in px.
+const GRIP: f32 = 6.0;
+/// Longest failure reason shown on a zone, in characters.
+const REASON_MAX: usize = 40;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Corner {
+    Nw,
+    Ne,
+    Sw,
+    Se,
+}
+
+impl Corner {
+    // The last handle is created last and wins where handles overlap on tiny zones.
+    const ALL: [Corner; 4] = [Corner::Nw, Corner::Ne, Corner::Sw, Corner::Se];
+
+    /// Interact id suffix; the bottom right one keeps its original id.
+    fn id(self) -> &'static str {
+        match self {
+            Self::Nw => "resize-nw",
+            Self::Ne => "resize-ne",
+            Self::Sw => "resize-sw",
+            Self::Se => "resize",
+        }
+    }
+
+    fn west(self) -> bool {
+        matches!(self, Self::Nw | Self::Sw)
+    }
+
+    fn north(self) -> bool {
+        matches!(self, Self::Nw | Self::Ne)
+    }
+
+    fn cursor(self) -> egui::CursorIcon {
+        if self.west() == self.north() {
+            egui::CursorIcon::ResizeNwSe
+        } else {
+            egui::CursorIcon::ResizeNeSw
+        }
+    }
+
+    /// The corner of `area` this handle belongs to.
+    fn at(self, area: Rect) -> Pos2 {
+        Pos2::new(
+            if self.west() {
+                area.left()
+            } else {
+                area.right()
+            },
+            if self.north() {
+                area.top()
+            } else {
+                area.bottom()
+            },
+        )
+    }
+
+    /// The handle rectangle, inside the zone so neighbouring zones keep their own handles.
+    fn handle(self, area: Rect) -> Rect {
+        let corner = self.at(area);
+        let inward = Vec2::new(
+            if self.west() { HANDLE } else { -HANDLE },
+            if self.north() { HANDLE } else { -HANDLE },
+        );
+        Rect::from_two_pos(corner, corner + inward)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum DragKind {
     Move,
-    Resize,
+    Resize(Corner),
 }
 struct Drag {
     zone: usize,
@@ -28,8 +111,10 @@ pub struct Canvas {
     pub drawing: bool,
     pub snap_enabled: bool,
     pub feedback: Option<String>,
-    /// Launch status per zone index, shown on the zone cards.
-    pub status: Vec<Option<(String, Tone)>>,
+    /// Launch state per zone index, painted on the zones; `None` for zones that are not part of a run.
+    pub status: Vec<Option<ZoneState>>,
+    /// Set when `Delete` was pressed on a focused zone; the dashboard asks before deleting.
+    pub delete_request: Option<usize>,
     start: Option<(String, Pos2)>,
     drag: Option<Drag>,
     sizes: HashMap<String, Vec2>,
@@ -42,6 +127,7 @@ impl Default for Canvas {
             snap_enabled: true,
             feedback: None,
             status: Vec::new(),
+            delete_request: None,
             start: None,
             drag: None,
             sizes: HashMap::new(),
@@ -97,7 +183,8 @@ impl Canvas {
         selected: &mut Option<usize>,
     ) -> bool {
         let p = theme::palette(ui.ctx());
-        let height = (ui.available_height() - 4.0).clamp(240.0, 900.0);
+        // Never taller than the space left, so the map cannot paint over the launch sequence.
+        let height = (ui.available_height() - 4.0).clamp(120.0, 900.0);
         let (area, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
         self.sizes.clear();
@@ -105,9 +192,9 @@ impl Canvas {
             ui.painter().text(
                 area.center(),
                 Align2::CENTER_CENTER,
-                "No displays available. Check the log, then Refresh displays.",
-                FontId::proportional(15.0),
-                p.muted,
+                "No displays available. Check the event log, then Refresh displays.",
+                Role::Body.font(),
+                p.text_muted,
             );
             return false;
         }
@@ -119,14 +206,16 @@ impl Canvas {
             .collect();
         // Process captured movement once, independently of monitor rendering order.
         let mut changed = self.move_across_monitors(ui, &areas, view);
+        // Monitors first, then one pass over the zones in list order: egui hands out the Tab
+        // order in creation order, and that must be the order of the launch sequence.
         for (number, ((monitor, screen), (_, rect))) in screens.iter().zip(&areas).enumerate() {
             let (screen, rect) = (*screen, *rect);
             self.sizes.insert(monitor.name.clone(), rect.size());
             ui.painter().rect(
                 screen,
-                6.0,
-                p.monitor,
-                Stroke::new(1.0_f32, p.monitor_edge),
+                tokens::RADIUS_PANEL,
+                p.bg_base,
+                Stroke::new(1.0_f32, p.border_subtle),
                 StrokeKind::Inside,
             );
             for strut in [
@@ -136,20 +225,18 @@ impl Canvas {
                 Rect::from_x_y_ranges(rect.right()..=screen.right(), rect.y_range()),
             ] {
                 if strut.width() >= 1.0 && strut.height() >= 1.0 {
-                    theme::hatch(ui.painter(), strut.shrink(1.0), p.hatch);
+                    theme::hatch(ui.painter(), strut.shrink(1.0), p.border_subtle);
                 }
             }
-            let peers: Vec<_> = view
+            let all: Vec<_> = view
                 .zones
                 .iter()
-                .enumerate()
-                .filter(|(_, zone)| zone.monitor == monitor.name)
-                .map(|(index, zone)| (index, zone.bounds))
+                .filter(|zone| zone.monitor == monitor.name)
+                .map(|zone| zone.bounds)
                 .collect();
-            let all: Vec<_> = peers.iter().map(|(_, bounds)| *bounds).collect();
             if self.snap_enabled && (self.drawing || self.drag.is_some()) {
                 for fraction in [0.25, 1.0 / 3.0, 0.5, 2.0 / 3.0, 0.75] {
-                    let color = p.zone_edge.gamma_multiply(0.35);
+                    let color = p.border_strong.gamma_multiply(0.6);
                     ui.painter().line_segment(
                         [
                             Pos2::new(rect.left() + rect.width() * fraction, rect.top()),
@@ -167,8 +254,9 @@ impl Canvas {
                 }
             }
             if self.drawing {
+                // `Sense::DRAG` alone: the drawing surface is not a Tab stop.
                 let response =
-                    ui.interact(rect, ui.id().with((&monitor.name, "draw")), Sense::drag());
+                    ui.interact(rect, ui.id().with((&monitor.name, "draw")), Sense::DRAG);
                 if response.drag_started() {
                     self.feedback = None;
                     self.start = response
@@ -191,11 +279,11 @@ impl Canvas {
                             let color = if candidate.is_some() {
                                 p.accent
                             } else {
-                                p.danger
+                                p.status_error
                             };
                             ui.painter().rect_stroke(
                                 preview,
-                                2.0,
+                                tokens::RADIUS_ZONE,
                                 Stroke::new(2.0_f32, color),
                                 StrokeKind::Inside,
                             );
@@ -228,121 +316,30 @@ impl Canvas {
                     }
                 }
             }
-            for (index, zone) in view
-                .zones
-                .iter_mut()
-                .enumerate()
-                .filter(|(_, zone)| zone.monitor == monitor.name)
-            {
-                let neighbours: Vec<_> = peers
-                    .iter()
-                    .filter(|(other, _)| *other != index)
-                    .map(|(_, bounds)| *bounds)
-                    .collect();
-                let old_rect = zone_rect(rect, zone.bounds);
-                if !self.drawing {
-                    let move_response = ui.interact(
-                        old_rect,
-                        ui.id().with((index, "move")),
-                        Sense::click_and_drag(),
-                    );
-                    if move_response.clicked() || move_response.drag_started() {
-                        *selected = Some(index);
-                    }
-                    if move_response.drag_started() {
-                        self.begin_drag(ui, index, DragKind::Move, zone, rect);
-                    }
-                    let handle = Rect::from_min_max(old_rect.max - Vec2::splat(14.0), old_rect.max);
-                    let resize_response =
-                        ui.interact(handle, ui.id().with((index, "resize")), Sense::drag());
-                    if resize_response.drag_started() {
-                        *selected = Some(index);
-                        self.begin_drag(ui, index, DragKind::Resize, zone, rect);
-                    }
-                    if resize_response.dragged() {
-                        if let Some(drag) = self
-                            .drag
-                            .as_ref()
-                            .filter(|drag| drag.zone == index && drag.kind == DragKind::Resize)
-                        {
-                            if let Some(pos) = resize_response.interact_pointer_pos() {
-                                let delta = (pos - drag.pointer) / rect.size();
-                                let wanted = Bounds {
-                                    width: (drag.origin.width + delta.x).clamp(
-                                        0.01_f32.min(1.0 - drag.origin.x),
-                                        1.0 - drag.origin.x,
-                                    ),
-                                    height: (drag.origin.height + delta.y).clamp(
-                                        0.01_f32.min(1.0 - drag.origin.y),
-                                        1.0 - drag.origin.y,
-                                    ),
-                                    ..drag.origin
-                                };
-                                let next = if self.snap_enabled {
-                                    docking::resize(
-                                        drag.origin,
-                                        Pos2::new(
-                                            wanted.x + wanted.width,
-                                            wanted.y + wanted.height,
-                                        ),
-                                        &neighbours,
-                                        rect.size(),
-                                    )
-                                } else {
-                                    Some(wanted)
-                                };
-                                if let Some(next) = next {
-                                    changed |= values(zone.bounds) != values(next);
-                                    zone.bounds = next;
-                                }
-                            }
-                        }
-                    }
-                    if resize_response.drag_stopped() {
-                        self.drag = None;
-                    }
-                }
-                let zone_area = zone_rect(rect, zone.bounds);
-                let active = *selected == Some(index);
-                let collision = neighbours
-                    .iter()
-                    .any(|other| docking::overlaps(zone.bounds, *other));
-                let status = self.status.get(index).cloned().flatten();
-                let failed = status
-                    .as_ref()
-                    .is_some_and(|(_, tone)| *tone == Tone::Danger);
-                paint_zone(
-                    ui,
-                    &p,
-                    zone_area,
-                    index,
-                    zone,
-                    active,
-                    collision || failed,
-                    status,
-                );
-                if !self.drawing {
-                    let grip = zone_area.shrink(4.0).max;
-                    for offset in [4.0, 8.0] {
-                        ui.painter().line_segment(
-                            [grip - Vec2::new(offset, 0.0), grip - Vec2::new(0.0, offset)],
-                            Stroke::new(1.0_f32, if active { p.accent } else { p.zone_edge }),
-                        );
-                    }
-                }
-                if self.snap_enabled && self.drag.as_ref().is_some_and(|drag| drag.zone == index) {
-                    guides(ui, &p, rect, zone.bounds, &neighbours);
-                }
-            }
             // Captions live outside the editable screen, in a dedicated row gutter.
             let caption = monitor_caption(screen);
-            ui.painter().with_clip_rect(caption).text(
-                caption.left_center(),
-                Align2::LEFT_CENTER,
-                format!("{} · {}", number + 1, monitor.name),
-                FontId::monospace(11.0),
-                p.muted,
+            let label = monitor_label(
+                number + 1,
+                &monitor.name,
+                monitor.width,
+                monitor.height,
+                caption.width(),
+                |text| {
+                    ui.painter()
+                        .layout_no_wrap(text.into(), Role::Caption.font(), p.text_muted)
+                        .size()
+                        .x
+                },
             );
+            ui.painter()
+                .with_clip_rect(caption.intersect(ui.clip_rect()))
+                .text(
+                    caption.left_center(),
+                    Align2::LEFT_CENTER,
+                    label,
+                    Role::Caption.font(),
+                    p.text_muted,
+                );
             ui.interact(
                 caption,
                 ui.id().with((&monitor.name, "caption")),
@@ -354,6 +351,213 @@ impl Canvas {
                 monitor.width,
                 monitor.height
             ));
+        }
+        changed |= self.zones(ui, &p, &areas, view, selected);
+        changed
+    }
+
+    /// Interaction and painting of all zones, in list order.
+    fn zones(
+        &mut self,
+        ui: &mut egui::Ui,
+        p: &Palette,
+        areas: &[(&Monitor, Rect)],
+        view: &mut View,
+        selected: &mut Option<usize>,
+    ) -> bool {
+        let mut changed = false;
+        let time = ui.input(|input| input.time);
+        let motion = theme::motion(ui.ctx());
+        let all: Vec<(String, Bounds)> = view
+            .zones
+            .iter()
+            .map(|zone| (zone.monitor.clone(), zone.bounds))
+            .collect();
+        for index in 0..view.zones.len() {
+            let Some((monitor, rect)) = areas
+                .iter()
+                .find(|(monitor, _)| monitor.name == view.zones[index].monitor)
+                .map(|(monitor, rect)| (*monitor, *rect))
+            else {
+                continue;
+            };
+            let neighbours: Vec<_> = all
+                .iter()
+                .enumerate()
+                .filter(|(other, (name, _))| *other != index && *name == monitor.name)
+                .map(|(_, (_, bounds))| *bounds)
+                .collect();
+            let zone = &mut view.zones[index];
+            let title = zone_title(zone);
+            let mut focused = false;
+            if !self.drawing {
+                let old_rect = zone_rect(rect, zone.bounds);
+                let move_response = ui.interact(
+                    old_rect,
+                    ui.id().with((index, "move")),
+                    Sense::click_and_drag(),
+                );
+                move_response.widget_info(|| {
+                    WidgetInfo::labeled(
+                        WidgetType::Button,
+                        true,
+                        format!("Zone {} · {}", index + 1, title),
+                    )
+                });
+                if move_response.clicked() || move_response.drag_started() {
+                    *selected = Some(index);
+                    // A click does not focus by itself in egui.
+                    move_response.request_focus();
+                }
+                if move_response.drag_started() {
+                    self.begin_drag(ui, index, DragKind::Move, zone, rect);
+                }
+                focused = move_response.has_focus();
+                if focused {
+                    changed |= self.keys(ui, move_response.id, index, zone, &neighbours, rect);
+                }
+                for corner in Corner::ALL {
+                    let response = ui.interact(
+                        corner.handle(old_rect),
+                        ui.id().with((index, corner.id())),
+                        Sense::DRAG,
+                    );
+                    if response.hovered() || response.dragged() {
+                        ui.ctx().set_cursor_icon(corner.cursor());
+                    }
+                    if response.drag_started() {
+                        *selected = Some(index);
+                        self.begin_drag(ui, index, DragKind::Resize(corner), zone, rect);
+                    }
+                    if response.dragged() {
+                        if let Some(drag) = self.drag.as_ref().filter(|drag| {
+                            drag.zone == index && drag.kind == DragKind::Resize(corner)
+                        }) {
+                            if let Some(pos) = response.interact_pointer_pos() {
+                                let delta = (pos - drag.pointer) / rect.size();
+                                if let Some(next) = resize_corner(
+                                    corner,
+                                    drag.origin,
+                                    delta,
+                                    &neighbours,
+                                    rect.size(),
+                                    self.snap_enabled,
+                                ) {
+                                    changed |= values(zone.bounds) != values(next);
+                                    zone.bounds = next;
+                                }
+                            }
+                        }
+                    }
+                    if response.drag_stopped() {
+                        self.drag = None;
+                    }
+                }
+            }
+            let zone_area = zone_rect(rect, zone.bounds);
+            let active = *selected == Some(index);
+            let overlap = neighbours
+                .iter()
+                .any(|other| docking::overlaps(zone.bounds, *other));
+            let state = self.status.get(index).and_then(Option::as_ref);
+            let look = zone_look(p, time, motion, active, overlap, state);
+            let (_, _, width, height) = zone.bounds.pixels(monitor);
+            paint_zone(
+                ui,
+                p,
+                &look,
+                zone_area,
+                index,
+                zone,
+                active.then(|| format!("{width} × {height} px")),
+            );
+            if active && !self.drawing {
+                for corner in Corner::ALL {
+                    let center = corner.at(zone_area)
+                        + Vec2::new(
+                            if corner.west() { 5.0 } else { -5.0 },
+                            if corner.north() { 5.0 } else { -5.0 },
+                        );
+                    ui.painter().rect_filled(
+                        Rect::from_center_size(center, Vec2::splat(GRIP)),
+                        1.0,
+                        p.accent,
+                    );
+                }
+            }
+            if focused {
+                theme::focus_ring(
+                    &ui.painter().clone(),
+                    zone_area.shrink(3.0),
+                    tokens::RADIUS_ZONE,
+                );
+            }
+            if self.snap_enabled && self.drag.as_ref().is_some_and(|drag| drag.zone == index) {
+                guides(ui, p, rect, zone.bounds, &neighbours);
+            }
+        }
+        changed
+    }
+
+    /// Arrow keys move the focused zone (Shift resizes it), Delete asks to remove it.
+    fn keys(
+        &mut self,
+        ui: &egui::Ui,
+        id: egui::Id,
+        index: usize,
+        zone: &mut Zone,
+        neighbours: &[Bounds],
+        rect: Rect,
+    ) -> bool {
+        // Arrows must not move the focus away from the zone.
+        ui.memory_mut(|memory| {
+            memory.set_focus_lock_filter(
+                id,
+                EventFilter {
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    tab: false,
+                    escape: false,
+                },
+            );
+        });
+        if self.drag.is_some() {
+            return false;
+        }
+        let presses: Vec<(Key, Modifiers)> = ui.input(|input| {
+            input
+                .events
+                .iter()
+                .filter_map(|event| match event {
+                    egui::Event::Key {
+                        key,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } => Some((*key, *modifiers)),
+                    _ => None,
+                })
+                .collect()
+        });
+        let mut changed = false;
+        for (key, modifiers) in presses {
+            if key == Key::Delete {
+                self.delete_request = Some(index);
+            } else if !modifiers.ctrl && !modifiers.command && !modifiers.mac_cmd {
+                if let Some(next) = key_step(
+                    zone.bounds,
+                    key,
+                    modifiers.shift,
+                    modifiers.alt,
+                    neighbours,
+                    rect.size(),
+                    self.snap_enabled,
+                ) {
+                    changed |= values(zone.bounds) != values(next);
+                    zone.bounds = next;
+                    self.feedback = None;
+                }
+            }
         }
         changed
     }
@@ -428,19 +632,19 @@ impl Canvas {
                     self.feedback = None;
                     ui.painter().rect_stroke(
                         *rect,
-                        4.0,
+                        tokens::RADIUS_CONTROL,
                         Stroke::new(2.0_f32, p.accent),
                         StrokeKind::Outside,
                     );
                 } else {
                     self.feedback = Some(
-                        "No free space on this monitor. The zone stays at its last valid position."
+                        "No free space on this display. The zone stays at its last valid position."
                             .into(),
                     );
                     ui.painter().rect_stroke(
                         *rect,
-                        4.0,
-                        Stroke::new(2.0_f32, p.danger),
+                        tokens::RADIUS_CONTROL,
+                        Stroke::new(2.0_f32, p.status_error),
                         StrokeKind::Outside,
                     );
                 }
@@ -472,6 +676,128 @@ impl Canvas {
     }
 }
 
+/// `bounds` after one arrow key: the arrows move the zone by `step` (as a fraction of the work
+/// area), with `shift` they change its width or height instead. Stays inside the work area
+/// and never gets thinner than `MIN_SIZE`.
+fn nudge(bounds: Bounds, key: Key, shift: bool, step: f32) -> Bounds {
+    let (dx, dy) = match key {
+        Key::ArrowLeft => (-step, 0.0),
+        Key::ArrowRight => (step, 0.0),
+        Key::ArrowUp => (0.0, -step),
+        Key::ArrowDown => (0.0, step),
+        _ => return bounds,
+    };
+    if shift {
+        Bounds {
+            width: (bounds.width + dx).clamp(MIN_SIZE.min(1.0 - bounds.x), 1.0 - bounds.x),
+            height: (bounds.height + dy).clamp(MIN_SIZE.min(1.0 - bounds.y), 1.0 - bounds.y),
+            ..bounds
+        }
+    } else {
+        Bounds {
+            x: (bounds.x + dx).clamp(0.0, 1.0 - bounds.width),
+            y: (bounds.y + dy).clamp(0.0, 1.0 - bounds.height),
+            ..bounds
+        }
+    }
+}
+
+/// The result of one arrow key press on a zone; `None` when the zone stays where it is.
+/// Like a drag it snaps to edges and neighbours, except with `alt` or when snapping is off.
+fn key_step(
+    bounds: Bounds,
+    key: Key,
+    shift: bool,
+    alt: bool,
+    neighbours: &[Bounds],
+    size: Vec2,
+    snap: bool,
+) -> Option<Bounds> {
+    let nudged = nudge(bounds, key, shift, STEP);
+    if values(nudged) == values(bounds) {
+        return None;
+    }
+    if alt || !snap {
+        return Some(nudged);
+    }
+    let snapped = if shift {
+        docking::resize(
+            bounds,
+            Pos2::new(nudged.x + nudged.width, nudged.y + nudged.height),
+            neighbours,
+            size,
+        )
+    } else {
+        docking::move_zone(nudged, neighbours, size)
+    };
+    match snapped {
+        Some(next) if values(next) != values(bounds) => Some(next),
+        // One step is smaller than the snap range, so the zone would stay on its edge forever.
+        // Take the step when it is free.
+        _ if !neighbours
+            .iter()
+            .any(|other| docking::overlaps(nudged, *other)) =>
+        {
+            Some(nudged)
+        }
+        _ => None,
+    }
+}
+
+/// The zone after dragging `corner` by `delta` (fractions of the work area) while the opposite
+/// corner stays put.
+fn resize_corner(
+    corner: Corner,
+    origin: Bounds,
+    delta: Vec2,
+    neighbours: &[Bounds],
+    size: Vec2,
+    snap: bool,
+) -> Option<Bounds> {
+    let fixed = Pos2::new(
+        if corner.west() {
+            origin.x + origin.width
+        } else {
+            origin.x
+        },
+        if corner.north() {
+            origin.y + origin.height
+        } else {
+            origin.y
+        },
+    );
+    let grabbed = Pos2::new(
+        if corner.west() {
+            origin.x
+        } else {
+            origin.x + origin.width
+        },
+        if corner.north() {
+            origin.y
+        } else {
+            origin.y + origin.height
+        },
+    ) + delta;
+    // Keeps at least MIN_SIZE between the corners, on the side the pointer is on.
+    let apart = |fixed: f32, moving: f32| {
+        let moving = moving.clamp(0.0, 1.0);
+        if (moving - fixed).abs() >= MIN_SIZE {
+            moving
+        } else if moving >= fixed || fixed - MIN_SIZE < 0.0 {
+            fixed + MIN_SIZE
+        } else {
+            fixed - MIN_SIZE
+        }
+    };
+    let moving = Pos2::new(apart(fixed.x, grabbed.x), apart(fixed.y, grabbed.y));
+    let next = if snap {
+        docking::draw(fixed, moving, neighbours, size)
+    } else {
+        Some(from_points(fixed, moving))
+    };
+    next.filter(|bounds| bounds.width >= MIN_SIZE - 0.00001 && bounds.height >= MIN_SIZE - 0.00001)
+}
+
 // Keep the physical screen aspect ratios. Extra space between preview rows is
 // presentation-only: all editing and placement still use the full screen rect.
 fn preview_screens(area: Rect, monitors: &[Monitor]) -> Vec<(&Monitor, Rect)> {
@@ -493,10 +819,13 @@ fn preview_screens(area: Rect, monitors: &[Monitor]) -> Vec<(&Monitor, Rect)> {
     rows.dedup();
     let gap = 22.0_f32;
     let extra = gap * (rows.len() - 1) as f32;
-    let factor = ((area.width() - 44.0).max(1.0) / (max_x - min_x))
-        .min((area.height() - 64.0 - extra).max(1.0) / (max_y - min_y));
+    // The top row's caption needs 18 px above it and a 4 px breath below the last row.
+    let (above, below) = (18.0_f32, 4.0_f32);
+    let factor = ((area.width() - 8.0).max(1.0) / (max_x - min_x))
+        .min((area.height() - above - below - extra).max(1.0) / (max_y - min_y));
     let origin = area.center()
-        - (Vec2::new(max_x - min_x, max_y - min_y) * factor + Vec2::new(0.0, extra)) / 2.0;
+        - (Vec2::new(max_x - min_x, max_y - min_y) * factor + Vec2::new(0.0, extra)) / 2.0
+        + Vec2::new(0.0, (above - below) / 2.0);
     monitors
         .iter()
         .map(|monitor| {
@@ -525,62 +854,174 @@ fn work_rect(monitor: &Monitor, screen: Rect) -> Rect {
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn paint_zone(
-    ui: &egui::Ui,
-    p: &Palette,
-    area: Rect,
-    index: usize,
-    zone: &Zone,
-    active: bool,
-    alert: bool,
-    status: Option<(String, Tone)>,
-) {
-    let card = area.shrink(3.0);
-    let (fill, edge, width) = if alert {
-        (p.danger_soft, p.danger, 2.0_f32)
-    } else if active {
-        (p.accent_soft, p.accent, 2.0_f32)
+/// What a zone looks like in its current state.
+#[derive(Clone, Debug, PartialEq)]
+struct ZoneLook {
+    fill: Color32,
+    edge: Color32,
+    width: f32,
+    dashed: bool,
+    caption: Option<Caption>,
+}
+
+/// The state word (with its icon) at the bottom of a zone.
+#[derive(Clone, Debug, PartialEq)]
+struct Caption {
+    icon: Option<Icon>,
+    text: String,
+    color: Color32,
+}
+
+/// Shortens a failure to what fits on a zone; the full text is in the event log.
+fn short_reason(error: &str) -> String {
+    if error.chars().count() <= REASON_MAX {
+        error.to_string()
     } else {
-        (p.zone, p.zone_edge, 1.0_f32)
+        let mut text: String = error.chars().take(REASON_MAX - 1).collect();
+        text.push('…');
+        text
+    }
+}
+
+/// The six zone states. A launch state decides border and fill, the selection only adds the
+/// size and the handles. An overlap shows only on zones without a launch state.
+fn zone_look(
+    p: &Palette,
+    time: f64,
+    motion: theme::Motion,
+    active: bool,
+    overlap: bool,
+    state: Option<&ZoneState>,
+) -> ZoneLook {
+    let caption = |icon, text: &str, color| {
+        Some(Caption {
+            icon,
+            text: text.into(),
+            color,
+        })
     };
-    ui.painter().rect(
-        card,
-        5.0,
+    let (fill, edge, width, dashed, caption) = match state {
+        Some(ZoneState::Waiting) => (
+            Color32::TRANSPARENT,
+            p.border_strong,
+            1.0,
+            true,
+            caption(None, "Waiting", p.text_muted),
+        ),
+        Some(ZoneState::Placing) => (
+            theme::pulse_fill(p, time, motion),
+            p.accent,
+            2.0,
+            false,
+            caption(None, "placing…", p.text_primary),
+        ),
+        Some(ZoneState::Placed { .. }) => (
+            p.status_ok_soft,
+            p.status_ok,
+            2.0,
+            false,
+            caption(
+                Some(Icon::Check),
+                "Placed",
+                theme::status_text(p, p.status_ok),
+            ),
+        ),
+        Some(failed @ ZoneState::Failed(error)) => (
+            p.status_error_soft,
+            p.status_error,
+            2.0,
+            false,
+            caption(
+                Some(Icon::Error),
+                &if failed.is_aborted() {
+                    "Aborted".to_string()
+                } else {
+                    short_reason(error)
+                },
+                p.text_danger,
+            ),
+        ),
+        None if active => (p.accent_soft, p.accent, 2.0, overlap, None),
+        None if overlap => (p.bg_raised, p.border_strong, 1.0, true, None),
+        None => (p.bg_raised, p.border_strong, 1.0, false, None),
+    };
+    ZoneLook {
         fill,
-        Stroke::new(width, edge),
-        StrokeKind::Inside,
-    );
-    let painter = ui.painter().with_clip_rect(card.shrink(2.0));
-    let badge = Rect::from_min_size(card.min + Vec2::new(7.0, 7.0), Vec2::splat(20.0));
-    painter.rect_filled(badge, 4.0, if active { p.accent } else { p.raised });
-    painter.text(
-        badge.center(),
-        Align2::CENTER_CENTER,
-        (index + 1).to_string(),
-        FontId::monospace(11.0),
-        if active { p.accent_on } else { p.muted },
-    );
-    let title = zone
-        .application
+        edge,
+        width,
+        dashed,
+        caption,
+    }
+}
+
+fn zone_title(zone: &Zone) -> &str {
+    zone.application
         .as_ref()
         .map(|app| app.name.as_str())
         .unwrap_or(if zone.command.trim().is_empty() {
             "Choose an app"
         } else {
             "Custom command"
-        });
-    let text_x = badge.right() + 8.0;
-    painter.text(
-        Pos2::new(text_x, badge.top() + 1.0),
-        Align2::LEFT_TOP,
+        })
+}
+
+fn paint_zone(
+    ui: &egui::Ui,
+    p: &Palette,
+    look: &ZoneLook,
+    area: Rect,
+    index: usize,
+    zone: &Zone,
+    dimensions: Option<String>,
+) {
+    let card = area.shrink(3.0);
+    ui.painter()
+        .rect_filled(card, tokens::RADIUS_ZONE, look.fill);
+    let stroke = Stroke::new(look.width, look.edge);
+    if look.dashed {
+        let (min, max) = (card.min, card.max);
+        let outline = [
+            min,
+            Pos2::new(max.x, min.y),
+            max,
+            Pos2::new(min.x, max.y),
+            min,
+        ];
+        ui.painter()
+            .extend(Shape::dashed_line(&outline, stroke, 4.0, 3.0));
+    } else {
+        ui.painter()
+            .rect_stroke(card, tokens::RADIUS_ZONE, stroke, StrokeKind::Inside);
+    }
+    let painter = ui
+        .painter()
+        .with_clip_rect(card.shrink(2.0).intersect(ui.clip_rect()));
+    let inner_width = (card.width() - 16.0).max(0.0);
+    let number = painter.text(
+        Pos2::new(card.left() + 8.0, card.top() + 16.0),
+        Align2::LEFT_CENTER,
+        (index + 1).to_string(),
+        Role::Mono.font(),
+        p.text_muted,
+    );
+    let configured = zone.application.is_some() || !zone.command.trim().is_empty();
+    let title_color = if configured {
+        p.text_primary
+    } else {
+        p.text_muted
+    };
+    let title_x = number.right() + 8.0;
+    let title = truncated(
+        &painter,
+        zone_title(zone),
+        Role::Strong.font(),
+        title_color,
+        card.right() - 8.0 - title_x,
+    );
+    painter.galley(
+        Pos2::new(title_x, card.top() + 16.0 - title.size().y / 2.0),
         title,
-        FontId::new(12.0, theme::strong_family()),
-        if zone.application.is_some() || !zone.command.trim().is_empty() {
-            p.text
-        } else {
-            p.muted
-        },
+        title_color,
     );
     let detail = if !zone.terminal_command.trim().is_empty() {
         format!("$ {}", zone.terminal_command.trim())
@@ -589,33 +1030,108 @@ fn paint_zone(
     } else {
         String::new()
     };
+    let mut free_top = card.top() + 28.0;
     if !detail.is_empty() {
-        painter.text(
-            Pos2::new(text_x, badge.top() + 17.0),
-            Align2::LEFT_TOP,
-            detail,
-            FontId::monospace(11.0),
-            p.muted,
+        let galley = truncated(
+            &painter,
+            &detail,
+            Role::Mono.font(),
+            p.text_muted,
+            inner_width,
+        );
+        painter.galley(
+            Pos2::new(card.left() + 8.0, card.top() + 34.0 - galley.size().y / 2.0),
+            galley,
+            p.text_muted,
+        );
+        free_top = card.top() + 42.0;
+    }
+    let bottom = card.bottom() - 12.0;
+    let icon_width = match &look.caption {
+        Some(caption) if caption.icon.is_some() => 20.0,
+        _ => 0.0,
+    };
+    let caption_galley = look.caption.as_ref().map(|caption| {
+        truncated(
+            &painter,
+            &caption.text,
+            Role::Caption.font(),
+            caption.color,
+            inner_width - icon_width,
+        )
+    });
+    let caption_width = caption_galley
+        .as_ref()
+        .map_or(0.0, |galley| galley.size().x + icon_width);
+    if let (Some(caption), Some(galley)) = (&look.caption, caption_galley) {
+        let mut x = card.left() + 8.0;
+        if let Some(icon) = caption.icon {
+            icon.paint(
+                &painter,
+                Rect::from_center_size(Pos2::new(x + 7.0, bottom), Vec2::splat(14.0)),
+                caption.color,
+            );
+            x += icon_width;
+        }
+        painter.galley(
+            Pos2::new(x, bottom - galley.size().y / 2.0),
+            galley,
+            caption.color,
         );
     }
-    if let Some((text, tone)) = status {
-        let galley = painter.layout_no_wrap(text, FontId::proportional(11.0), tone.color(p));
-        let chip = Rect::from_min_size(
-            Pos2::new(
-                card.right() - galley.size().x - 18.0,
-                card.bottom() - galley.size().y - 16.0,
-            ),
-            galley.size() + Vec2::new(10.0, 4.0),
-        );
-        painter.rect(
-            chip,
-            4.0,
-            p.panel,
-            Stroke::new(1.0_f32, tone.color(p)),
-            StrokeKind::Inside,
-        );
-        painter.galley(chip.min + Vec2::new(5.0, 2.0), galley, tone.color(p));
+    if let Some(text) = dimensions {
+        let galley = painter.layout_no_wrap(text, Role::Caption.font(), p.text_muted);
+        let width = galley.size().x;
+        // Beside the caption if both fit, else one line up, else not at all (the inspector has them).
+        let y = if caption_width + width + 24.0 <= card.width() {
+            Some(bottom)
+        } else if width <= inner_width && bottom - 16.0 - galley.size().y / 2.0 >= free_top {
+            Some(bottom - 16.0)
+        } else {
+            None
+        };
+        if let Some(y) = y {
+            painter.galley(
+                Pos2::new(card.right() - 8.0 - width, y - galley.size().y / 2.0),
+                galley,
+                p.text_muted,
+            );
+        }
     }
+}
+
+/// Text cut to `width` with an ellipsis ("…") instead of a hard clip.
+fn truncated(
+    painter: &egui::Painter,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+    width: f32,
+) -> Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(1.0));
+    painter.layout_job(job)
+}
+
+/// The monitor caption in the longest of three forms that fits `available`.
+fn monitor_label(
+    number: usize,
+    name: &str,
+    width: u32,
+    height: u32,
+    available: f32,
+    measure: impl Fn(&str) -> f32,
+) -> String {
+    let forms = [
+        format!("{number} · {name} · {width} × {height}"),
+        format!("{number} · {name}"),
+        number.to_string(),
+    ];
+    let last = forms[2].clone();
+    forms
+        .into_iter()
+        .find(|form| measure(form) <= available)
+        .unwrap_or(last)
 }
 
 fn monitor_caption(screen: Rect) -> Rect {

@@ -16,17 +16,36 @@ Window visibility is a startup proxy, not first-rendered-frame acceptance.
 -TerminalProbe (K30/R13) additionally starts zones with "Run in terminal" through wt.exe
 (when its alias exists) and cmd.exe, plain and with a ';' in the script, and records which
 process owns the terminal window and whether it is a descendant of the tray.
+
+-StoreProbe (S5/K16) checks start and placement of packaged apps with an isolated configuration:
+Notepad (Microsoft.WindowsNotepad_8wekyb3d8bbwe!App) closed -> started and placed; Notepad
+already open -> the existing window is arranged and no second one opens; Calculator (UWP) as a
+measurement only. THIS OPENS REAL WINDOWS on the desktop, so it also needs -ConfirmRealWindows.
+Before each app it records the process IDs that already run under its AppUserModelID; if the
+app is already open (for example the user's own Notepad), its cases are skipped and that window
+is never moved or closed. Afterwards it ends only packaged-app processes whose ID was not running
+before. The hotkeys Control+Alt+Shift+F10/F11/F12 are global; do not type while it runs.
+Do not open Notepad or Calculator while it runs: any such process the probe did not see
+before counts as its own and is closed at the end (unsaved text would be lost).
 #>
 param(
     [string]$Binary = 'target\release\herdctrl.exe',
     [int]$Runs = 5,
     [string]$Output,
-    [switch]$TerminalProbe
+    [switch]$TerminalProbe,
+    [switch]$StoreProbe,
+    [switch]$ConfirmRealWindows
 )
 
 $ErrorActionPreference = 'Stop'
 if ($Runs -lt 1) { throw '-Runs must be positive' }
 if ($env:OS -ne 'Windows_NT') { throw 'This check runs on Windows only.' }
+if ($StoreProbe -and -not $ConfirmRealWindows) {
+    throw '-StoreProbe opens real windows (Notepad, Calculator) on this desktop. Run it only with the user''s explicit approval and add -ConfirmRealWindows.'
+}
+if ($StoreProbe) {
+    Write-Warning '-StoreProbe opens real Notepad and Calculator windows and moves them. Do not type while it runs. Do not open Notepad or Calculator meanwhile: new processes of these apps are closed at the end.'
+}
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -TypeDefinition @'
@@ -76,6 +95,34 @@ public static class HerdNative {
             w.Title = t.ToString();
             w.Class = c.ToString();
             list.Add(w);
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc cb, IntPtr l);
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr h, ref uint len, StringBuilder s);
+
+    // AppUserModelID of a process, or null (not packaged, gone, or no access).
+    public static string Aumid(uint pid) {
+        IntPtr h = OpenProcess(0x1000, false, pid);   // PROCESS_QUERY_LIMITED_INFORMATION
+        if (h == IntPtr.Zero) return null;
+        try {
+            uint len = 256;
+            StringBuilder s = new StringBuilder(256);
+            return GetApplicationUserModelId(h, ref len, s) == 0 ? s.ToString() : null;
+        } finally { CloseHandle(h); }
+    }
+
+    // Process IDs of the child windows of a window (the CoreWindow inside an ApplicationFrameWindow).
+    public static List<uint> ChildPids(long hwnd) {
+        List<uint> list = new List<uint>();
+        EnumChildWindows(new IntPtr(hwnd), delegate (IntPtr h, IntPtr l) {
+            uint pid;
+            GetWindowThreadProcessId(h, out pid);
+            list.Add(pid);
             return true;
         }, IntPtr.Zero);
         return list;
@@ -525,6 +572,176 @@ if ($TerminalProbe) {
         }
     }
     catch { $report['terminal_probe_error'] = $_.Exception.Message }
+    finally { Restore-Environment }
+}
+
+# ---- store probe (S5/K16) ------------------------------------------------------------
+
+function Get-ZoneRect($Bounds) {
+    $w = [int][math]::Round($work.Width * $Bounds.width)
+    $h = [int][math]::Round($work.Height * $Bounds.height)
+    $l = $work.Left + [int][math]::Round($work.Width * $Bounds.x)
+    $t = $work.Top + [int][math]::Round($work.Height * $Bounds.y)
+    return @($l, $t, ($l + $w), ($t + $h))
+}
+
+function Test-InRect($Frame, $Rect) {
+    if (-not $Frame) { return $false }
+    for ($i = 0; $i -lt 4; $i++) {
+        if ([math]::Abs($Frame[$i] - $Rect[$i]) -gt $tolerance) { return $false }
+    }
+    return $true
+}
+
+# IDs of the processes that currently run under this AppUserModelID.
+function Get-AumidPids([string]$Aumid) {
+    $ids = @()
+    foreach ($p in [Diagnostics.Process]::GetProcesses()) {
+        try { if ([HerdNative]::Aumid([uint32]$p.Id) -eq $Aumid) { $ids += $p.Id } }
+        catch { }
+        finally { $p.Dispose() }
+    }
+    return $ids
+}
+
+# Visible windows of the app: owned by one of its processes, or an ApplicationFrameWindow
+# whose CoreWindow child is. Windows are matched by process, never by title.
+function Get-AumidWindows([string]$Aumid) {
+    $cache = @{}
+    $found = @()
+    foreach ($w in [HerdNative]::Windows()) {
+        $ids = @([uint32]$w.Pid)
+        if ($w.Class -eq 'ApplicationFrameWindow') { $ids += @([HerdNative]::ChildPids($w.Hwnd)) }
+        foreach ($id in $ids) {
+            $key = [string]$id
+            if (-not $cache.ContainsKey($key)) { $cache[$key] = [HerdNative]::Aumid([uint32]$id) }
+            if ($cache[$key] -eq $Aumid) { $found += $w; break }
+        }
+    }
+    return $found
+}
+
+# Waits until a window of the app lies in the zone; returns what was last observed.
+function Wait-AumidWindow([string]$Aumid, $Bounds, [double]$TimeoutSec) {
+    $rect = Get-ZoneRect $Bounds
+    $obs = @{ Hwnd = 0L; Frame = $null; InZone = $false; WindowCount = 0 }
+    [void](Wait-For {
+        $ws = @(Get-AumidWindows $Aumid)
+        $obs.WindowCount = $ws.Count
+        foreach ($w in $ws) {
+            $frame = [HerdNative]::FrameBounds($w.Hwnd)
+            if (-not $frame) { continue }
+            $obs.Hwnd = $w.Hwnd
+            $obs.Frame = $frame
+            $obs.InZone = (Test-InRect $frame $rect)
+            if ($obs.InZone) { return $true }
+        }
+        return $false
+    } 'a packaged app window in its zone' $TimeoutSec -NoThrow)
+    return $obs
+}
+
+function Invoke-StoreProbe {
+    $notepad = 'Microsoft.WindowsNotepad_8wekyb3d8bbwe!App'
+    $calculator = 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App'
+    $leftTop = @{ x = 0; y = 0; width = 0.5; height = 0.5 }
+    $rightBottom = @{ x = 0.5; y = 0.5; width = 0.5; height = 0.5 }
+    $results = [ordered]@{}
+    $installed = @{}
+    try { foreach ($a in Get-StartApps) { $installed[$a.AppID] = $a.Name } } catch { }
+
+    # Baseline first: only processes that were not running before may be closed afterwards.
+    $baseline = @{}
+    foreach ($id in $notepad, $calculator) {
+        if ($installed.ContainsKey($id)) { $baseline[$id] = @(Get-AumidPids $id) }
+    }
+    $results['baseline_pids'] = @{ notepad = $baseline[$notepad]; calculator = $baseline[$calculator] }
+
+    $config = Join-Path $root 'probe-config-store'
+    New-Item -ItemType Directory -Path $config -Force | Out-Null
+    Set-Isolation $config ('Software\HerdCtrlTest\' + [Guid]::NewGuid().ToString('N')) $null
+    $views = @(
+        @{ name = 'Store probe notepad'; hotkey = 'Control+Alt+Shift+F10'; zones = @(@{ name = 'Notepad'; monitor = $monitor; application = @{ id = $notepad; name = 'Notepad' }; delay_ms = 0; bounds = $leftTop }) },
+        @{ name = 'Store probe notepad again'; hotkey = 'Control+Alt+Shift+F11'; zones = @(@{ name = 'Notepad'; monitor = $monitor; application = @{ id = $notepad; name = 'Notepad' }; delay_ms = 0; bounds = $rightBottom }) },
+        @{ name = 'Store probe calculator'; hotkey = 'Control+Alt+Shift+F12'; zones = @(@{ name = 'Calculator'; monitor = $monitor; application = @{ id = $calculator; name = 'Calculator' }; delay_ms = 0; bounds = $leftTop }) }
+    )
+    $layoutPath = Write-Layout $config $views
+    $probeTray = $null
+    try {
+        $probeTray = Start-IsolatedTray $config 'probe-store' $layoutPath
+
+        # Editor closed -> started and placed (acceptance).
+        $case = [ordered]@{}
+        if (-not $installed.ContainsKey($notepad)) { $case['skipped'] = 'Notepad is not installed for this user' }
+        elseif ($baseline[$notepad].Count -gt 0) { $case['skipped'] = 'Notepad was already running; it is never moved or closed by the probe' }
+        else {
+            Send-Hotkey 0x79   # F10
+            $obs = Wait-AumidWindow $notepad $leftTop 20
+            $case['window_found'] = ($obs.WindowCount -gt 0)
+            $case['in_zone'] = $obs.InZone
+            $case['frame'] = $obs.Frame
+            $case['zone_rect'] = Get-ZoneRect $leftTop
+            $case['new_pids'] = @(Get-AumidPids $notepad | Where-Object { $baseline[$notepad] -notcontains $_ })
+            $case['passed'] = ($obs.InZone -and $case['new_pids'].Count -gt 0)
+            $closedObs = $obs
+
+            # Editor already open (opened by the case above) -> the same window is arranged.
+            $again = [ordered]@{}
+            if ($case['passed']) {
+                $before = $obs.WindowCount
+                Send-Hotkey 0x7A   # F11
+                $obs2 = Wait-AumidWindow $notepad $rightBottom 10
+                $again['in_second_zone'] = $obs2.InZone
+                $again['frame'] = $obs2.Frame
+                $again['zone_rect'] = Get-ZoneRect $rightBottom
+                $again['same_window'] = ($obs2.Hwnd -eq $closedObs.Hwnd)
+                $again['window_count_before'] = $before
+                $again['window_count_after'] = @(Get-AumidWindows $notepad).Count
+                $again['passed'] = ($obs2.InZone -and $again['same_window'] -and $again['window_count_after'] -eq $before)
+            } else { $again['skipped'] = 'the closed case did not open Notepad' }
+            $results['notepad_already_open'] = $again
+        }
+        $results['notepad_closed'] = $case
+
+        # Calculator (UWP): a measurement of whether the ApplicationFrameHost frame can be placed.
+        $calc = [ordered]@{ measurement = $true }
+        if (-not $installed.ContainsKey($calculator)) { $calc['skipped'] = 'Calculator is not installed for this user' }
+        elseif ($baseline[$calculator].Count -gt 0) { $calc['skipped'] = 'Calculator was already running; it is never moved or closed by the probe' }
+        else {
+            Send-Hotkey 0x7B   # F12
+            $obs = Wait-AumidWindow $calculator $leftTop 20
+            $calc['window_found'] = ($obs.WindowCount -gt 0)
+            $calc['in_zone'] = $obs.InZone
+            $calc['frame'] = $obs.Frame
+            $calc['zone_rect'] = Get-ZoneRect $leftTop
+        }
+        $results['calculator_uwp'] = $calc
+    } finally {
+        if ($probeTray) { [void](Stop-IsolatedTray $probeTray) }
+        # Close only what was not running before the probe (never the user's own windows).
+        foreach ($id in $baseline.Keys) {
+            foreach ($procId in @(Get-AumidPids $id | Where-Object { $baseline[$id] -notcontains $_ })) {
+                Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+    return $results
+}
+
+if ($StoreProbe) {
+    try {
+        $report['store_probe'] = Invoke-StoreProbe
+        # Acceptance: Notepad cases (when not skipped). Calculator is a measurement.
+        $storeBad = @()
+        $closed = $report['store_probe']['notepad_closed']
+        if ($closed -and -not $closed['skipped'] -and -not $closed['passed']) { $storeBad += 'notepad_closed' }
+        $open = $report['store_probe']['notepad_already_open']
+        if ($open -and -not $open['skipped'] -and -not $open['passed']) { $storeBad += 'notepad_already_open' }
+        if ($storeBad.Count -gt 0 -and -not $failed) {
+            try { throw "Store probe failed: $($storeBad -join ', ')" } catch { $failed = $_ }
+        }
+    }
+    catch { $report['store_probe_error'] = $_.Exception.Message }
     finally { Restore-Environment }
 }
 

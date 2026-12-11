@@ -1,4 +1,5 @@
 //! Process inspection through Toolhelp snapshots and `QueryFullProcessImageNameW`.
+use super::{wide, ComGuard};
 use crate::os::process::Identity;
 use std::{
     collections::{HashMap, HashSet},
@@ -13,8 +14,12 @@ use std::{
 use windows::{
     core::{PCWSTR, PWSTR},
     Win32::{
-        Foundation::{CloseHandle, FILETIME, HANDLE},
+        Foundation::{CloseHandle, ERROR_SUCCESS, FILETIME, HANDLE},
+        Storage::Packaging::Appx::{
+            GetApplicationUserModelId, APPLICATION_USER_MODEL_ID_MAX_LENGTH,
+        },
         System::{
+            Com::{CoCreateInstance, CLSCTX_LOCAL_SERVER},
             Diagnostics::ToolHelp::{
                 CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
                 TH32CS_SNAPPROCESS,
@@ -23,9 +28,10 @@ use windows::{
                 CreateProcessW, GetExitCodeProcess, GetProcessTimes, OpenProcess,
                 QueryFullProcessImageNameW, WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT,
                 INFINITE, PROCESS_INFORMATION, PROCESS_NAME_WIN32,
-                PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW,
+                PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, STARTUPINFOW,
             },
         },
+        UI::Shell::{ApplicationActivationManager, IApplicationActivationManager, AO_NOERRORUI},
     },
 };
 
@@ -191,19 +197,23 @@ pub fn has_ancestor(pid: u32, ancestors: &HashSet<u32>) -> bool {
     ancestor_in(&snapshot(), &mut memoized(), pid, ancestors)
 }
 
-/// A program started with `CreateProcessW`; the handle is closed on drop.
-pub struct ConsoleChild {
-    process: isize,
+/// A started or activated process; the handle (if any) is closed on drop.
+pub struct ProcessHandle {
+    process: Option<isize>,
     pid: u32,
 }
 
-impl ConsoleChild {
+impl ProcessHandle {
     pub fn id(&self) -> u32 {
         self.pid
     }
 
+    /// Without a handle: `Err(io::Error::other("no handle to the process"))`.
     pub fn wait(&mut self) -> io::Result<ExitStatus> {
-        let handle = HANDLE(self.process as *mut _);
+        let Some(process) = self.process else {
+            return Err(io::Error::other("no handle to the process"));
+        };
+        let handle = HANDLE(process as *mut _);
         let mut code = 0u32;
         // SAFETY: `handle` is the process handle this value owns until it is dropped.
         unsafe {
@@ -216,11 +226,68 @@ impl ConsoleChild {
     }
 }
 
-impl Drop for ConsoleChild {
+impl Drop for ProcessHandle {
     fn drop(&mut self) {
-        // SAFETY: closes the handle this value owns, once.
-        let _ = unsafe { CloseHandle(HANDLE(self.process as *mut _)) };
+        if let Some(process) = self.process {
+            // SAFETY: closes the handle this value owns, once.
+            let _ = unsafe { CloseHandle(HANDLE(process as *mut _)) };
+        }
     }
+}
+
+/// `<package family>!<app id>`: both parts non-empty, one `!`, no `\`, `/`, `:`, NUL or whitespace.
+pub(crate) fn is_aumid(text: &str) -> bool {
+    let mut parts = text.split('!');
+    let (Some(family), Some(app), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    !family.is_empty()
+        && !app.is_empty()
+        && !text.contains(|c: char| matches!(c, '\\' | '/' | ':' | '\0') || c.is_whitespace())
+}
+
+/// Activates `aumid` (see `os::process::activate`). Checks `is_aumid` before any COM call.
+pub fn activate(aumid: &str) -> io::Result<ProcessHandle> {
+    if !is_aumid(aumid) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{aumid:?} is not an app user model ID"),
+        ));
+    }
+    let _com = ComGuard::new();
+    let id = wide(aumid);
+    // SAFETY: plain COM calls; `id` is NUL-terminated and outlives the activation call.
+    let pid = unsafe {
+        let manager: IApplicationActivationManager =
+            CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER).map_err(
+                |error| {
+                    io::Error::other(format!(
+                        "the Windows app activation service is unavailable: {error}"
+                    ))
+                },
+            )?;
+        manager
+            .ActivateApplication(PCWSTR(id.as_ptr()), PCWSTR::null(), AO_NOERRORUI)
+            .map_err(|error| {
+                io::Error::other(format!("Windows could not activate {aumid}: {error}"))
+            })?
+    };
+    if pid == 0 {
+        return Err(io::Error::other(format!(
+            "Windows activated {aumid} but reported no process"
+        )));
+    }
+    // SAFETY: the handle moves into the returned value, which closes it.
+    let process = unsafe {
+        OpenProcess(
+            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            false,
+            pid,
+        )
+    }
+    .ok()
+    .map(|handle| handle.0 as isize);
+    Ok(ProcessHandle { process, pid })
 }
 
 /// `"<program>"` followed by the arguments joined with spaces. A console host hands the rest of
@@ -271,7 +338,7 @@ fn environment_block(
 /// Starts `command` through `CreateProcessW` without `STARTF_USESTDHANDLES`. `std`'s `spawn`
 /// always sets it, and a console host takes such handles as VT input and output and then runs
 /// without a window. No handle is inherited.
-pub fn spawn_console(command: &Command) -> io::Result<ConsoleChild> {
+pub fn spawn_console(command: &Command) -> io::Result<ProcessHandle> {
     let args: Vec<&OsStr> = command.get_args().collect();
     let mut line: Vec<u16> = console_command_line(command.get_program(), &args)
         .encode_wide()
@@ -315,37 +382,63 @@ pub fn spawn_console(command: &Command) -> io::Result<ConsoleChild> {
     unsafe {
         let _ = CloseHandle(info.hThread);
     }
-    Ok(ConsoleChild {
-        process: info.hProcess.0 as isize,
+    Ok(ProcessHandle {
+        process: Some(info.hProcess.0 as isize),
         pid: info.dwProcessId,
     })
 }
 
-/// Only `executable` is filled in; the other fields stay at their defaults.
+/// `executable` and `aumid` from one `PROCESS_QUERY_LIMITED_INFORMATION` handle.
 pub fn identity(pid: u32) -> Identity {
-    Identity {
-        executable: image_path(pid),
-        ..Identity::default()
+    // SAFETY: the handle is closed after both queries.
+    unsafe {
+        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return Identity::default();
+        };
+        let identity = Identity {
+            executable: image_path(handle),
+            aumid: aumid(handle),
+            ..Identity::default()
+        };
+        let _ = CloseHandle(handle);
+        identity
     }
 }
 
-fn image_path(pid: u32) -> Option<PathBuf> {
-    // SAFETY: the handle is closed before returning; the buffer and its length match.
+fn image_path(handle: HANDLE) -> Option<PathBuf> {
+    let mut buffer = vec![0u16; 32768];
+    let mut length = buffer.len() as u32;
+    // SAFETY: the buffer and its length match; `handle` is open.
     unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buffer = vec![0u16; 32768];
-        let mut length = buffer.len() as u32;
-        let result = QueryFullProcessImageNameW(
+        QueryFullProcessImageNameW(
             handle,
             PROCESS_NAME_WIN32,
             PWSTR(buffer.as_mut_ptr()),
             &mut length,
-        );
-        let _ = CloseHandle(handle);
-        result.ok()?;
-        let text = String::from_utf16_lossy(&buffer[..length as usize]);
-        Some(PathBuf::from(text))
+        )
+        .ok()?;
     }
+    Some(PathBuf::from(String::from_utf16_lossy(
+        &buffer[..length as usize],
+    )))
+}
+
+/// The AppUserModelID of the process behind `handle`; `None` without package identity.
+fn aumid(handle: HANDLE) -> Option<String> {
+    let mut buffer = [0u16; APPLICATION_USER_MODEL_ID_MAX_LENGTH as usize];
+    let mut length = buffer.len() as u32;
+    // SAFETY: the buffer and its length match; `handle` is open.
+    let code =
+        unsafe { GetApplicationUserModelId(handle, &mut length, PWSTR(buffer.as_mut_ptr())) };
+    if code != ERROR_SUCCESS {
+        return None;
+    }
+    let end = buffer
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(buffer.len());
+    let text = String::from_utf16_lossy(&buffer[..end]);
+    (!text.is_empty()).then_some(text)
 }
 
 /// Splits `PATHEXT` (default when empty) into extensions with a leading dot.
@@ -573,6 +666,66 @@ mod tests {
             &expected
         ));
         assert!(!identity.executable_replaced);
+    }
+
+    #[test]
+    fn aumids_are_a_family_and_an_app_without_path_characters() {
+        for good in [
+            "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App",
+            "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+        ] {
+            assert!(is_aumid(good), "{good}");
+        }
+        for bad in [
+            "",
+            "!App",
+            "Pkg_x!",
+            "Microsoft.VisualStudioCode",
+            "A!B!C",
+            r"C:\Windows\notepad.exe",
+            r"Pkg_x!App\x",
+            "Pkg_x!A:B",
+            "Pkg x!App",
+            "Pkg_x!A/B",
+        ] {
+            assert!(!is_aumid(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn activate_refuses_ids_that_are_no_aumid_without_the_shell() {
+        for bad in ["", "Microsoft.VisualStudioCode", r"C:\Windows\notepad.exe"] {
+            let error = activate(bad).err().unwrap();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_handle_without_process_has_no_exit_status() {
+        let mut handle = ProcessHandle {
+            process: None,
+            pid: 7,
+        };
+        assert_eq!(handle.id(), 7);
+        assert!(handle.wait().is_err());
+        drop(handle);
+    }
+
+    #[test]
+    fn identity_of_this_process_has_the_aumid_of_its_own_package() {
+        use windows::Win32::Storage::Packaging::Appx::GetCurrentApplicationUserModelId;
+        let mut buffer = [0u16; APPLICATION_USER_MODEL_ID_MAX_LENGTH as usize];
+        let mut length = buffer.len() as u32;
+        // SAFETY: the buffer and its length match.
+        let code =
+            unsafe { GetCurrentApplicationUserModelId(&mut length, PWSTR(buffer.as_mut_ptr())) };
+        let expected = (code == ERROR_SUCCESS)
+            .then(|| {
+                let end = buffer.iter().position(|&unit| unit == 0).unwrap_or(0);
+                String::from_utf16_lossy(&buffer[..end])
+            })
+            .filter(|text| !text.is_empty());
+        assert_eq!(identity(std::process::id()).aumid, expected);
     }
 
     #[test]

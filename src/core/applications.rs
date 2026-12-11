@@ -1,9 +1,12 @@
 //! Installed desktop applications. Discovery and launch preparation run on workers.
 use super::config::Application;
+use super::icons::IconSource;
 use std::{path::PathBuf, process::Command};
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+pub(super) mod linux_icons;
 #[cfg(target_os = "linux")]
 use linux as platform;
 #[cfg(windows)]
@@ -15,6 +18,36 @@ use self::windows as platform;
 pub use crate::os::process::executable_path;
 pub use platform::{default_terminal, discover};
 
+/// How a listed application starts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// `argv` through `process::spawn` (every Linux app, Windows Start menu shortcuts).
+    Spawn,
+    /// A packaged Windows app, activated through the shell by its AppUserModelID; `argv` is empty.
+    #[cfg_attr(not(windows), allow(dead_code))] // Linux never lists packaged apps.
+    Activate(String),
+}
+
+/// Applications a launch needs. `packaged`: also list packaged Windows apps (Apps folder,
+/// about 0.4 s); Linux ignores it. Blocking: worker threads only.
+pub fn discover_for_launch(packaged: bool) -> Vec<InstalledApp> {
+    #[cfg(windows)]
+    {
+        platform::discover_with(packaged)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = packaged;
+        platform::discover()
+    }
+}
+
+/// Whether `id` names a packaged app: AppUserModelIDs contain `!`. A link id can too (`yahoo!`
+/// from `Yahoo!.lnk`); that only costs an extra Apps-folder read at launch.
+pub fn is_packaged_id(id: &str) -> bool {
+    id.contains('!')
+}
+
 #[derive(Clone, Debug)]
 pub struct InstalledApp {
     pub application: Application,
@@ -25,6 +58,9 @@ pub struct InstalledApp {
     pub is_terminal: bool,
     pub terminal_exec: Option<Vec<String>>,
     pub new_window_argv: Option<Vec<String>>,
+    pub start: Start,
+    /// The icon to show in the picker and inspector; `None` keeps the letter tile.
+    pub icon: Option<IconSource>,
 }
 
 impl InstalledApp {
@@ -38,9 +74,10 @@ impl InstalledApp {
             .map(|argv| self.command_for(argv))
     }
 
+    /// An empty `argv` (packaged apps) yields a command with an empty program that fails to spawn.
     fn command_for(&self, argv: &[String]) -> Command {
-        let mut command = Command::new(&argv[0]);
-        command.args(&argv[1..]);
+        let mut command = Command::new(argv.first().map_or("", String::as_str));
+        command.args(argv.get(1..).unwrap_or_default());
         command.env("GIO_LAUNCHED_DESKTOP_FILE", &self.desktop_file);
         command.env_remove("HERDCTRL_TERMINAL_COMMAND");
         crate::os::child_env::clean(&mut command);
@@ -92,6 +129,27 @@ mod tests {
             is_terminal: true,
             terminal_exec,
             new_window_argv: None,
+            start: Start::Spawn,
+            icon: None,
+        }
+    }
+
+    #[test]
+    fn an_empty_argv_builds_a_command_instead_of_panicking() {
+        let mut packaged = app(None);
+        packaged.argv = vec![];
+        packaged.start = Start::Activate("Vendor.App_abc!App".into());
+        let command = packaged.command();
+        assert!(command.get_program().is_empty());
+        assert_eq!(command.get_args().count(), 0);
+        assert!(packaged.new_window_command().is_none());
+    }
+
+    #[test]
+    fn packaged_ids_contain_a_bang() {
+        assert!(is_packaged_id("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"));
+        for id in ["tools/demo", "org.gnome.Ptyxis", "console-host"] {
+            assert!(!is_packaged_id(id), "{id}");
         }
     }
 
