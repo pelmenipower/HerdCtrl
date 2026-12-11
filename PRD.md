@@ -93,6 +93,7 @@ Upon triggering a Workspace:
 ### 4.9 Editor interface "Command Center" (user-approved scope extension)
 
 * The editor follows `docs/design-system.md` (from the user's `DESIGN.md`, 2026-12-09): dark default and light theme from one token set, IBM Plex Sans Condensed and IBM Plex Mono embedded in the binary, a 16 px vector icon set drawn without extra crates, and no gradients, glows or shadows.
+* Application rows in the picker and the inspector show the application's own icon (the shell icon on Windows, a PNG from the icon theme on Linux) and fall back to a letter tile. Icons load on a worker after the application list (user-approved extension, 2026-12-09).
 * Window layout: header (logo, command palette, tray status, save, the single primary **Launch** button), navigation (workspaces, then Displays and Settings), work area (title row, monitor map, launch sequence), an inspector shown only while a zone is selected (an overlay below 1100 px width) and a footer with the last launch and the event log. Minimum window size 960 × 600.
 * Zones show six states on the map: idle, selected, pending, placing, placed and failed, always with a word or icon besides the colour. The launch sequence is a table (`#`, application, display, delay, status) whose row order is the zone order in `layouts.json`; rows can be dragged to reorder.
 * While a workspace launches, **Launch** becomes **Abort · n / m**. Abort stops waiting for windows and reports the remaining zones as aborted; it never ends processes HerdCtrl started.
@@ -122,6 +123,7 @@ herdctrl/
     │   ├── mod.rs        # UI module routing
     │   ├── theme.rs      # Design tokens, fonts, building blocks (theme/tokens.rs)
     │   ├── icons.rs      # Vector icon set
+    │   ├── app_tile.rs   # Application icon or letter tile
     │   ├── canvas.rs     # Interactive monitor canvas & zone drawing logic
     │   ├── sequence.rs   # Launch sequence table
     │   ├── actions.rs    # Editor actions, shortcuts, command palette entries
@@ -129,6 +131,7 @@ herdctrl/
     ├── core/
     │   ├── mod.rs
     │   ├── config.rs     # JSON load/save mechanisms
+    │   ├── icons.rs      # Application icons (RGBA) and the icon worker
     │   ├── update.rs     # Release check state, version parsing, updater launch
     │   ├── monitor.rs    # Monitor discovery & coordinate translation
     │   └── launcher.rs   # Async process execution & handle polling
@@ -136,7 +139,7 @@ herdctrl/
         ├── mod.rs        # Platform abstraction layer
         ├── linux.rs      # Ubuntu / X11 window positioning & wmctrl integration
         ├── gnome.rs      # GNOME 50 / Wayland bridge to the Shell extension
-        └── windows/      # Win32 monitors, window placement, processes, app activation, registry
+        └── windows/      # Win32 monitors, window placement, processes, app activation, icons, registry
 ```
 
 ---

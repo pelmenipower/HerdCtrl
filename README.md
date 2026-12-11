@@ -27,7 +27,7 @@ It is written in Rust with `egui`, has no Electron or Node.js runtime, and keeps
 - **Command Center interface:** a header with the one gold **Launch** button, a workspace list, the display map and the launch sequence in the middle, and an inspector for the selected zone. Colour carries meaning only: gold for action and selection, green for placed, red for failures.
 - **Command palette:** press `Ctrl K` to find every action by name, with its shortcut shown next to it.
 - **Visual zone editor:** draw zones on a true-to-scale preview of all monitors, then move, resize and drag them onto another monitor. Snapping docks zones to borders, halves, thirds, quarters and neighbouring zones without overlaps.
-- **Applications, not command lines:** pick any installed desktop app from a searchable list. Apps you already use come first, terminals are marked, and **Custom command…** remains available.
+- **Applications, not command lines:** pick any installed desktop app, shown with its own icon, from a searchable list. Apps you already use come first, terminals are marked, and **Custom command…** remains available.
 - **Terminal programs:** run `herdr`, `htop` or any other program inside your terminal (Ptyxis, GNOME Terminal, Console, Ghostty, kitty and more). Repeated launches reuse the running session.
 - **Reuses open windows:** an open window of the right app is moved instead of starting a second one. Several zones with the same app each get their own window, and HerdCtrl never guesses from window titles.
 - **Global hotkeys from a tiny tray process:** `herdctrl --tray` owns the hotkeys and shows a tray menu with every workspace. It needs about 2 MB of its own memory, keeps running after you close the editor, and can start at login.

@@ -381,3 +381,20 @@ Branch `feature/windows-store-apps`, Windows 11 Enterprise 10.0.26100 (German in
 - `Cargo.lock` unchanged; two `windows` crate features added (`Win32_UI_Shell_PropertiesSystem`, `Win32_Storage_Packaging_Appx`).
 
 Not yet verified: starting and placing a Store app on a real desktop. `scripts/check-windows.ps1 -StoreProbe -ConfirmRealWindows` (isolated configuration; opens Notepad and Calculator) covers Notepad closed, Notepad already open, and Calculator (window drawn by `ApplicationFrameHost`) as a measurement. It opens real windows and runs only when the user starts it.
+
+## Application icons — 2026-12-11
+
+Branch `feature/app-icons`, Windows 11 Enterprise 10.0.26100 (German interface), Rust stable 1.100.1 MSVC. Linux code was compiled with `cargo clippy --all-targets --target x86_64-unknown-linux-gnu`; Linux tests run in CI.
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` (Windows and Linux target) clean; `cargo test --locked`: 334 passed, 12 ignored. No test starts a program; only the `#[ignore]` tests read real icons.
+- Icon count and time (`cargo test --release --locked windows_real_icons_are_readable -- --ignored --nocapture`, two processes with two runs each, read only): 147 of 147 applications with an icon, 2,718 / 1,830 ms and 2,458 / 1,724 ms (first run of a process, then the second). All 147 apps in the list have a shell icon. The earlier probe in the validation (231 icons, 8.8 s cold, 4.0 s warm) read both Start menu roots without the de-duplication of `discover`, so the counts differ; the times are for the real code. The icons arrive on the discovery worker after the list; the window and the list do not wait for them.
+- GDI objects: no leak per call (probe in the validation: 0 → 41 after the first run, then constant over 231 calls); the test `shell_icons_release_their_bitmaps` keeps `GR_GDIOBJECTS` equal over repeated calls.
+- Working set, before and after, measured with a scratch PowerShell script: release editor started with an empty `XDG_CONFIG_HOME`, `HERDCTRL_REGISTRY_ROOT=Software\HerdCtrlTest\measure` and `HERDCTRL_NO_UPDATE_CHECK=1`, no interaction, working set 15 s after the main window was visible (icon run finished), 3 runs after one discarded warm-up run (first start of each new executable); the script ended only its own process. "Before" is the release build of `2f311fd` from a temporary `git worktree`, "after" the branch build (wgpu / DX12).
+  - Before: 268,192 / 269,936 / 270,488 KiB (warm-up 273,104). Window visible after 142 / 184 / 88 ms.
+  - After: 290,500 / 290,432 / 289,920 KiB (warm-up 291,456). Window visible after 80 / 77 / 64 ms. The warm-up run took 6,370 ms to show the window (first start of the new executable, probably a virus scan).
+  - Difference: about +20 MiB (+7.6 %): 147 textures of 48 × 48 px are only about 1.3 MiB, the rest is the shell's icon code and caches loaded into the process. The start times differ by less than the run-to-run spread; no icon work runs before the window. The < 30 MB target was already missed (103–270 MiB on Windows) and still is.
+- Release binary (`cargo build --release --locked`, Windows): 7,879,680 bytes (`2f311fd`: 7,853,056). `Cargo.lock` unchanged; no crate or feature added.
+- Linux icon coverage: not measured (no Linux desktop here). Run on a Linux desktop: `cargo test --locked linux_real_icons_are_readable -- --ignored --nocapture`.
+- Risk: `GetImage` loads the shell's icon code into the editor process and can take long for a `.lnk` whose target is on an unreachable network drive. Both affect only the worker; no program is started.
+
+Not yet verified: the icons on a real Linux desktop, and by eye on a real Windows desktop beyond the rendered snapshots.

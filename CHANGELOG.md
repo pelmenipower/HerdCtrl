@@ -6,6 +6,7 @@ Alle nennenswerten Änderungen an HerdCtrl. English version: [CHANGELOG.en.md](C
 
 ### Oberfläche
 
+- Neu: Die Anwendungsauswahl und der Inspector zeigen das Icon jeder Anwendung (unter Windows das Shell-Icon, unter Linux ein PNG aus dem Icon-Theme). Die Icons laden nach der Liste im Hintergrund; ohne Icon bleibt die Buchstabenkachel. Grenze: Unter Linux zeigen Anwendungen mit reinem SVG-Icon weiter den Buchstaben.
 - Neu: Der Editor ist nach dem Designsystem „Command Center in Grün und Gold“ neu aufgebaut: Header mit Launch-Knopf, Navigation, Arbeitsfläche mit Monitor-Karte und Launch-Sequenz, Inspector für die gewählte Zone und Fußzeile. Gold steht nur für Aktion und Auswahl, Grün für platziert, Rot für Fehler. Die Regeln stehen in `docs/design-system.md`.
 - Geändert: Aus „View“ wird überall **Workspace** (Oberfläche, Tray-Menü, Benachrichtigungen, Fehlertexte, Handbücher). In `layouts.json` bleibt der Schlüssel `views`; bestehende Layouts laden unverändert. Der Standardname ist „Workspace n“, in der Oberfläche heißen Monitore **Displays**.
 - Geändert: IBM Plex Sans Condensed und IBM Plex Mono (SIL OFL 1.1, Lizenzen in `assets/fonts`) ersetzen Inter und JetBrains Mono. Neue Farbpalette für das dunkle und das helle Theme, eigene Icons statt Symbolzeichen im Text.

@@ -343,7 +343,7 @@ The inspector shows the selected zone as **Zone n**. Below 1100 px it is an over
 | Field | Meaning |
 |---|---|
 | **Name** | Free label, shown in the log and notifications. |
-| **Application** | Card with the app's name and description. **Change** opens the picker. A removed app shows *Not installed*. |
+| **Application** | Card with the app's icon, name and description. Without an icon it shows the first letter, or `>_` for a terminal. **Change** opens the picker. A removed app shows *Not installed*. |
 | **Program in terminal** | Only for terminal apps: the program to run inside, for example `herdr`. |
 | **Display** | Target display by number, name and resolution, for example *Display 2 · DP-5 · 1920 × 1200*. A disconnected display shows *Disconnected*. |
 | **Geometry · % of work area** | X, Y, width and height in percent of the display's **work area**, with the resulting pixels (`0, 0 · 960 × 1200 px`) below. |
@@ -360,6 +360,8 @@ Zones are stored as fractions (0.0 to 1.0) of their display, so they follow reso
 <img src="images/screenshot-app-picker.png" alt="Application picker" width="100%">
 
 The picker lists the installed desktop applications of your user and the system, with localized names. Apps that one of your workspaces already uses come first, and terminal apps are marked **Terminal**. Type to search, move with **↑↓** and choose with **Enter**. **Refresh** reads the desktop entries again, and **Custom command…** opens the zone's advanced section instead.
+
+Each app shows its icon: on Windows the icon of its Start menu entry, on Linux a PNG from the current icon theme, `hicolor` or `pixmaps`. Icons appear a few seconds after the list. Apps without an icon, and on Linux apps whose icon is only an SVG, show their first letter.
 
 The layout stores the app's ID and name, not its command line. At launch, HerdCtrl resolves the current executable from the desktop entry, so updates and moved installs keep working. A removed app produces a message asking you to choose another one.
 
@@ -606,6 +608,7 @@ Unknown fields are rejected. Saving writes a private temporary file and renames 
 - Window managers and apps can enforce minimum sizes or add decorations, so pixel-exact outer placement depends on the desktop.
 - Very short-lived launcher processes may exit before HerdCtrl sees their children.
 - On Windows 11, windows of Command Prompt, PowerShell and Windows Terminal open in the Windows Terminal process and are not placed; see [Limitations on Windows](#limitations-on-windows).
+- On Linux, apps whose icon exists only as SVG show a letter instead of their icon.
 - Not yet verified: native Wayland absolute window origins, fractional scaling and display hot-plugging on GNOME.
 
 ## Troubleshooting

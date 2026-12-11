@@ -117,6 +117,10 @@ Zustände: Hover = eine Stufe heller (Übergang 120 ms), Pressed = eine dunkler,
 
 **Keine Symbolzeichen als Text.** `▶ ▢ ↻ ✓ ! ↑ ↓` und Ähnliches sind verboten; dafür gibt es Icons. Fehlt eines, kommt ein neues SVG nach `assets/icons` und ein Eintrag in `icons.rs` (gleiche Strichstärke, auf halbe Pixel ausgerichtet, höchstens zwei Formen plus ein Detail), nicht ein Zeichen im Text. Icon-only-Buttons brauchen immer Tooltip und zugänglichen Namen. Noch offen: Tray- und App-Icon im neuen Stil (das `logo`-Glyph ist die Vorlage).
 
+## App-Icons
+
+App-Icons sind Bitmaps der Anwendung, keine Vektor-Icons: unter Windows das Shell-Icon mit 48 px, unter Linux ein PNG aus dem Icon-Theme, aus `hicolor` oder `pixmaps`. Sie erscheinen nur im Picker (30 px) und im Inspector (34 px), gezeichnet von `app_tile` ohne Kachel und ohne Tönung. Ohne Icon bleibt die Buchstabenkachel (`accent_soft`, Glyph in `accent`, `Role::Strong`, `>_` für Terminals, `?` ohne Namen). Die Bilder werden im Gamma-Raum vormultipliziert wie die Soft-Farben, nie über `from_rgba_unmultiplied`. Nicht in Sequenz und Karte. Der Satz „Icons erben die Textfarbe, nie eigene Farben“ gilt für das Vektor-Set; App-Icons sind die Ausnahme.
+
 ## Bewegung (`theme::motion`)
 
 `theme::motion(ctx)` liefert `Motion` mit `hover` 120 ms, `select` 180 ms, `panel` 220 ms (Inspector und Log schieben, nicht einblenden), `pulse` 800 ms. Kurve `cubic-bezier(0.2, 0, 0, 1)` (`theme::ease`), kein Überschwingen. `theme::animate` und `theme::pulse` setzen sie um. Bei reduzierter Bewegung im System (Windows `SPI_GETCLIENTAREAANIMATION`, GNOME `enable-animations`, gelesen auf dem Theme-Worker, `theme::set_reduced_motion`) sind alle Dauern 0 und der Puls ist eine statische Füllung. Neu gezeichnet wird alle 16 ms nur, solange eine Zone *Placing* ist oder eine Animation läuft.

@@ -353,7 +353,7 @@ Der Inspector zeigt die gewählte Zone als **Zone n**. Unter 1100 px ist er ein 
 | Feld | Bedeutung |
 |---|---|
 | **Name** | Freie Bezeichnung, erscheint im Log und in Benachrichtigungen. |
-| **Application** | Karte mit Name und Beschreibung der Anwendung. **Change** öffnet die Auswahl. Eine deinstallierte Anwendung zeigt *Not installed*. |
+| **Application** | Karte mit Icon, Name und Beschreibung der Anwendung. Ohne Icon steht dort der Anfangsbuchstabe, bei Terminals `>_`. **Change** öffnet die Auswahl. Eine deinstallierte Anwendung zeigt *Not installed*. |
 | **Program in terminal** | Nur bei Terminal-Anwendungen: das Programm darin, zum Beispiel `herdr`. |
 | **Display** | Zielbildschirm mit Nummer, Name und Auflösung, zum Beispiel *Display 2 · DP-5 · 1920 × 1200*. Ein getrennter Bildschirm zeigt *Disconnected*. |
 | **Geometry · % of work area** | X, Y, Breite und Höhe in Prozent des **Arbeitsbereichs** des Bildschirms, darunter die Pixel (`0, 0 · 960 × 1200 px`). |
@@ -370,6 +370,8 @@ Zonen werden als Anteile (0,0 bis 1,0) ihres Bildschirms gespeichert und passen 
 <img src="images/screenshot-app-picker.png" alt="Anwendungsauswahl" width="100%">
 
 Die Auswahl listet die installierten Desktop-Anwendungen deines Benutzers und des Systems mit übersetzten Namen. Anwendungen, die einer deiner Workspaces schon nutzt, stehen oben, und Terminals tragen die Markierung **Terminal**. Tippen sucht, **↑↓** bewegt die Auswahl und **Enter** übernimmt sie. **Refresh** liest die Desktop-Einträge neu ein, und **Custom command…** öffnet stattdessen den erweiterten Bereich der Zone.
+
+Jede Anwendung zeigt ihr Icon: unter Windows das Icon ihres Startmenü-Eintrags, unter Linux ein PNG aus dem aktuellen Icon-Theme, aus `hicolor` oder `pixmaps`. Die Icons erscheinen einige Sekunden nach der Liste. Anwendungen ohne Icon und unter Linux Anwendungen mit reinem SVG-Icon zeigen ihren Anfangsbuchstaben.
 
 Gespeichert werden ID und Name der Anwendung, nicht ihre Befehlszeile. Beim Start ermittelt HerdCtrl die aktuelle Programmdatei aus dem Desktop-Eintrag, damit Updates und verschobene Installationen weiter funktionieren. Ist eine Anwendung deinstalliert, bittet eine Meldung um eine andere.
 
@@ -616,6 +618,7 @@ Unbekannte Felder werden abgelehnt. Gespeichert wird über eine private Zwischen
 - Fenstermanager und Programme können Mindestgrößen erzwingen oder Rahmen hinzufügen. Pixelgenaue Außenmaße hängen deshalb vom Desktop ab.
 - Sehr kurzlebige Startprozesse können enden, bevor HerdCtrl ihre Kinder sieht.
 - Unter Windows 11 öffnen sich Fenster von Eingabeaufforderung, PowerShell und Windows Terminal im Windows-Terminal-Prozess und werden nicht platziert; siehe [Grenzen unter Windows](#grenzen-unter-windows).
+- Unter Linux zeigen Anwendungen, deren Icon nur als SVG vorliegt, statt des Icons einen Buchstaben.
 - Noch nicht geprüft: absolute Fensterursprünge nativer Wayland-Fenster, gebrochene Skalierung und das Ein- und Ausstecken von Bildschirmen unter GNOME.
 
 ## Fehlerbehebung
