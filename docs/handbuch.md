@@ -618,7 +618,7 @@ Unbekannte Felder werden abgelehnt. Gespeichert wird über eine private Zwischen
 - Fenstermanager und Programme können Mindestgrößen erzwingen oder Rahmen hinzufügen. Pixelgenaue Außenmaße hängen deshalb vom Desktop ab.
 - Sehr kurzlebige Startprozesse können enden, bevor HerdCtrl ihre Kinder sieht.
 - Unter Windows 11 öffnen sich Fenster von Eingabeaufforderung, PowerShell und Windows Terminal im Windows-Terminal-Prozess und werden nicht platziert; siehe [Grenzen unter Windows](#grenzen-unter-windows).
-- Unter Linux zeigen Anwendungen, deren Icon nur als SVG, XPM, als PNG in einer Größe außerhalb von 32-256 px oder als PNG über 256 px vorliegt, statt des Icons einen Buchstaben.
+- Unter Linux zeigen Anwendungen, deren Icon nur als SVG, XPM, als PNG außerhalb der Theme-Größen 32, 48, 64, 128 und 256 px oder als PNG über 256 px oder 512 KiB vorliegt, statt des Icons einen Buchstaben.
 - Noch nicht geprüft: absolute Fensterursprünge nativer Wayland-Fenster, gebrochene Skalierung und das Ein- und Ausstecken von Bildschirmen unter GNOME.
 
 ## Fehlerbehebung

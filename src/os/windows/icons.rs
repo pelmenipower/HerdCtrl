@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     #[ignore = "reads the real Start menu and Apps folder icons"]
-    fn real_windows_icons_are_readable() {
+    fn real_shell_icons_are_readable() {
         let apps = crate::core::applications::discover();
         for run in 1..=2 {
             let begin = std::time::Instant::now();

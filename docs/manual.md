@@ -608,7 +608,7 @@ Unknown fields are rejected. Saving writes a private temporary file and renames 
 - Window managers and apps can enforce minimum sizes or add decorations, so pixel-exact outer placement depends on the desktop.
 - Very short-lived launcher processes may exit before HerdCtrl sees their children.
 - On Windows 11, windows of Command Prompt, PowerShell and Windows Terminal open in the Windows Terminal process and are not placed; see [Limitations on Windows](#limitations-on-windows).
-- On Linux, apps whose icon exists only as SVG, XPM, in a PNG size outside 32-256 px or as a PNG over 256 px show a letter instead of their icon.
+- On Linux, apps whose icon exists only as SVG, XPM, as a PNG outside the theme sizes 32, 48, 64, 128 and 256 px, or as a PNG over 256 px or 512 KiB show a letter instead of their icon.
 - Not yet verified: native Wayland absolute window origins, fractional scaling and display hot-plugging on GNOME.
 
 ## Troubleshooting
