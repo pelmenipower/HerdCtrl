@@ -64,7 +64,8 @@ pub enum IconSource {
 
 /// Loads the icon of every app with a source, in list order, and hands them to `deliver` in
 /// batches of `BATCH` (the last one may be shorter; nothing when nothing loaded). Stops as soon
-/// as `deliver` returns `false`. Blocking (files, processes, COM): worker threads only.
+/// as `deliver` returns `false`. Before each icon, `deliver` also gets an empty batch as a probe:
+/// `false` means nobody listens any more. Blocking (files, processes, COM): worker threads only.
 pub fn load_all(apps: &[InstalledApp], deliver: impl FnMut(Vec<(String, AppIcon)>) -> bool) {
     #[cfg(windows)]
     {
@@ -94,6 +95,9 @@ fn deliver_batches(
     let mut batch = Vec::with_capacity(BATCH);
     for app in apps {
         let Some(source) = &app.icon else { continue };
+        if !deliver(Vec::new()) {
+            return;
+        }
         let Some(icon) = load(source) else { continue };
         batch.push((app.application.id.clone(), icon));
         if batch.len() == BATCH && !deliver(std::mem::take(&mut batch)) {
@@ -163,7 +167,9 @@ mod tests {
             &apps,
             |s| (*s != source("missing")).then(pixel),
             |batch| {
-                batches.push(batch.into_iter().map(|(id, _)| id).collect());
+                if !batch.is_empty() {
+                    batches.push(batch.into_iter().map(|(id, _)| id).collect());
+                }
                 true
             },
         );
@@ -189,12 +195,37 @@ mod tests {
                 loads += 1;
                 Some(pixel())
             },
-            |_| {
+            |batch| {
+                if batch.is_empty() {
+                    return true;
+                }
                 deliveries += 1;
                 false
             },
         );
         assert_eq!((loads, deliveries), (16, 1));
+    }
+
+    #[test]
+    fn loading_stops_before_the_next_icon_when_nobody_listens() {
+        let apps: Vec<_> = (0..40)
+            .map(|i| app(&format!("a{i}"), Some(source("ok"))))
+            .collect();
+        let mut loads = 0;
+        let mut probes = 0;
+        deliver_batches(
+            &apps,
+            |_| {
+                loads += 1;
+                Some(pixel())
+            },
+            |batch| {
+                assert!(batch.is_empty());
+                probes += 1;
+                probes <= 3
+            },
+        );
+        assert_eq!((loads, probes), (3, 4));
     }
 
     #[test]

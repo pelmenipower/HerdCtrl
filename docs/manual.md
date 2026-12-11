@@ -361,7 +361,7 @@ Zones are stored as fractions (0.0 to 1.0) of their display, so they follow reso
 
 The picker lists the installed desktop applications of your user and the system, with localized names. Apps that one of your workspaces already uses come first, and terminal apps are marked **Terminal**. Type to search, move with **↑↓** and choose with **Enter**. **Refresh** reads the desktop entries again, and **Custom command…** opens the zone's advanced section instead.
 
-Each app shows its icon: on Windows the icon of its Start menu entry, on Linux a PNG from the current icon theme, `hicolor` or `pixmaps`. Icons appear a few seconds after the list. Apps without an icon, and on Linux apps whose icon is only an SVG, show their first letter.
+Each app shows its icon: on Windows the icon of its Start menu entry, on Linux a PNG from the current icon theme, `hicolor` or `pixmaps`. Icons appear a few seconds after the list. Apps without a usable icon show their first letter, terminals `>_`. On Linux, only PNG icons up to 256 px (and 512 KiB) in the theme sizes 32, 48, 64, 128 and 256 px, in `hicolor` or in `pixmaps` are shown; apps whose icon exists only as SVG, XPM, another PNG size or a larger PNG show a letter.
 
 The layout stores the app's ID and name, not its command line. At launch, HerdCtrl resolves the current executable from the desktop entry, so updates and moved installs keep working. A removed app produces a message asking you to choose another one.
 
@@ -608,7 +608,7 @@ Unknown fields are rejected. Saving writes a private temporary file and renames 
 - Window managers and apps can enforce minimum sizes or add decorations, so pixel-exact outer placement depends on the desktop.
 - Very short-lived launcher processes may exit before HerdCtrl sees their children.
 - On Windows 11, windows of Command Prompt, PowerShell and Windows Terminal open in the Windows Terminal process and are not placed; see [Limitations on Windows](#limitations-on-windows).
-- On Linux, apps whose icon exists only as SVG show a letter instead of their icon.
+- On Linux, apps whose icon exists only as SVG, XPM, in a PNG size outside 32-256 px or as a PNG over 256 px show a letter instead of their icon.
 - Not yet verified: native Wayland absolute window origins, fractional scaling and display hot-plugging on GNOME.
 
 ## Troubleshooting

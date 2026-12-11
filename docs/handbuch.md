@@ -371,7 +371,7 @@ Zonen werden als Anteile (0,0 bis 1,0) ihres Bildschirms gespeichert und passen 
 
 Die Auswahl listet die installierten Desktop-Anwendungen deines Benutzers und des Systems mit übersetzten Namen. Anwendungen, die einer deiner Workspaces schon nutzt, stehen oben, und Terminals tragen die Markierung **Terminal**. Tippen sucht, **↑↓** bewegt die Auswahl und **Enter** übernimmt sie. **Refresh** liest die Desktop-Einträge neu ein, und **Custom command…** öffnet stattdessen den erweiterten Bereich der Zone.
 
-Jede Anwendung zeigt ihr Icon: unter Windows das Icon ihres Startmenü-Eintrags, unter Linux ein PNG aus dem aktuellen Icon-Theme, aus `hicolor` oder `pixmaps`. Die Icons erscheinen einige Sekunden nach der Liste. Anwendungen ohne Icon und unter Linux Anwendungen mit reinem SVG-Icon zeigen ihren Anfangsbuchstaben.
+Jede Anwendung zeigt ihr Icon: unter Windows das Icon ihres Startmenü-Eintrags, unter Linux ein PNG aus dem aktuellen Icon-Theme, aus `hicolor` oder `pixmaps`. Die Icons erscheinen einige Sekunden nach der Liste. Anwendungen ohne verwendbares Icon zeigen ihren Anfangsbuchstaben, Terminals `>_`. Unter Linux werden nur PNG-Icons bis 256 px (und 512 KiB) in den Theme-Größen 32, 48, 64, 128 und 256 px, aus `hicolor` oder `pixmaps` angezeigt; Anwendungen, deren Icon nur als SVG, XPM, in einer anderen PNG-Größe oder als größeres PNG vorliegt, zeigen einen Buchstaben.
 
 Gespeichert werden ID und Name der Anwendung, nicht ihre Befehlszeile. Beim Start ermittelt HerdCtrl die aktuelle Programmdatei aus dem Desktop-Eintrag, damit Updates und verschobene Installationen weiter funktionieren. Ist eine Anwendung deinstalliert, bittet eine Meldung um eine andere.
 
@@ -618,7 +618,7 @@ Unbekannte Felder werden abgelehnt. Gespeichert wird über eine private Zwischen
 - Fenstermanager und Programme können Mindestgrößen erzwingen oder Rahmen hinzufügen. Pixelgenaue Außenmaße hängen deshalb vom Desktop ab.
 - Sehr kurzlebige Startprozesse können enden, bevor HerdCtrl ihre Kinder sieht.
 - Unter Windows 11 öffnen sich Fenster von Eingabeaufforderung, PowerShell und Windows Terminal im Windows-Terminal-Prozess und werden nicht platziert; siehe [Grenzen unter Windows](#grenzen-unter-windows).
-- Unter Linux zeigen Anwendungen, deren Icon nur als SVG vorliegt, statt des Icons einen Buchstaben.
+- Unter Linux zeigen Anwendungen, deren Icon nur als SVG, XPM, als PNG in einer Größe außerhalb von 32-256 px oder als PNG über 256 px vorliegt, statt des Icons einen Buchstaben.
 - Noch nicht geprüft: absolute Fensterursprünge nativer Wayland-Fenster, gebrochene Skalierung und das Ein- und Ausstecken von Bildschirmen unter GNOME.
 
 ## Fehlerbehebung

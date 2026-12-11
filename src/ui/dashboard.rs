@@ -238,15 +238,19 @@ impl Dashboard {
             let _ = tx.send(apps.clone());
             ctx.request_repaint();
             app_icons::load_all(&apps, |batch| {
+                // An empty batch only asks whether the receiver is still there.
+                let probe = batch.is_empty();
                 let sent = icons_tx.send(batch).is_ok();
-                ctx.request_repaint();
+                if !probe {
+                    ctx.request_repaint();
+                }
                 sent
             });
         });
     }
 
     /// Drops all icon textures and starts a new icon channel; a worker of an earlier run stops
-    /// at its next batch because its receiver is gone.
+    /// before its next icon because its receiver is gone.
     fn reset_icons(&mut self) -> Sender<Vec<(String, AppIcon)>> {
         self.icon_textures.clear();
         let (tx, rx) = mpsc::channel();

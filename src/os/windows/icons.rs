@@ -52,11 +52,12 @@ pub fn shell_icon(parsing_name: &str, size: u32) -> Option<AppIcon> {
     if got == 0 {
         return None;
     }
-    let (w, h) = (info.bmWidth, info.bmHeight.abs());
-    let sides = 1..=MAX_SIDE as i32;
+    let (w, h) = (info.bmWidth.unsigned_abs(), info.bmHeight.unsigned_abs());
+    let sides = 1..=MAX_SIDE;
     if !sides.contains(&w) || !sides.contains(&h) {
         return None;
     }
+    let (w, h) = (w as i32, h as i32);
 
     let mut header = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
@@ -104,6 +105,10 @@ fn bgra_to_rgba(bgra: &[u8]) -> Vec<u8> {
         .collect()
 }
 
+/// Serialises the tests that call `shell_icon`: the GDI count test must not race them.
+#[cfg(test)]
+pub(crate) static SHELL_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +137,7 @@ mod tests {
 
     #[test]
     fn missing_items_have_no_icon() {
+        let _lock = SHELL_TEST.lock().unwrap_or_else(|e| e.into_inner());
         let _com = ComGuard::new();
         assert!(shell_icon(r"C:\herdctrl-nonexistent\x.lnk", 48).is_none());
         assert!(shell_icon(r"shell:AppsFolder\Herdctrl.Missing_0000000000000!App", 48).is_none());
@@ -139,6 +145,7 @@ mod tests {
 
     #[test]
     fn shell_icons_release_their_bitmaps() {
+        let _lock = SHELL_TEST.lock().unwrap_or_else(|e| e.into_inner());
         let _com = ComGuard::new();
         let exe = std::env::current_exe().unwrap();
         let exe = exe.to_string_lossy();
@@ -154,7 +161,7 @@ mod tests {
 
     #[test]
     #[ignore = "reads the real Start menu and Apps folder icons"]
-    fn windows_real_icons_are_readable() {
+    fn real_windows_icons_are_readable() {
         let apps = crate::core::applications::discover();
         for run in 1..=2 {
             let begin = std::time::Instant::now();

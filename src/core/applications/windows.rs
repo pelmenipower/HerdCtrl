@@ -557,6 +557,9 @@ mod tests {
 
     #[test]
     fn links_carry_their_shell_icon() {
+        let _lock = crate::os::windows::icons::SHELL_TEST
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let _com = ComGuard::new();
         let dir = Dir::new("icon");
         let link = dir.0.join("Demo.lnk");
