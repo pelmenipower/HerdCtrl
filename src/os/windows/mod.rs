@@ -30,6 +30,7 @@ use windows::{
     },
 };
 
+pub mod console;
 pub mod desktop;
 pub mod icons;
 pub mod monitors;

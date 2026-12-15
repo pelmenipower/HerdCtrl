@@ -3,7 +3,10 @@ mod apps_folder;
 
 use super::{Application, InstalledApp, Start};
 use crate::core::icons::IconSource;
-use crate::os::windows::{wide, ComGuard};
+use crate::os::windows::{
+    console::{self, ConsoleDelegation},
+    wide, ComGuard,
+};
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
@@ -24,6 +27,19 @@ use windows::{
 const NO_TERMINAL: &str =
     "No default terminal is available. Choose a terminal application for this zone.";
 const INFO_LEN: usize = 1024;
+/// Windows Terminal itself: always hosted by its one process, whatever the setting.
+const WINDOWS_TERMINAL: [&str; 2] = ["wt.exe", "windowsterminal.exe"];
+/// Shells whose console window Windows 11 hands to the running Windows Terminal.
+const DELEGATED_SHELLS: [&str; 3] = ["cmd.exe", "powershell.exe", "pwsh.exe"];
+const CONSOLE_HOST_ID: &str = "console-host";
+const CONSOLE_HOST_DESCRIPTION: &str = "Classic console window that HerdCtrl can place";
+
+/// Whether a window of `file_name` (lower case) would belong to Windows Terminal. Pure.
+fn opens_in_windows_terminal(file_name: &str, delegation: ConsoleDelegation) -> bool {
+    WINDOWS_TERMINAL.contains(&file_name)
+        || (delegation == ConsoleDelegation::WindowsTerminal
+            && DELEGATED_SHELLS.contains(&file_name))
+}
 
 /// Start menu shortcuts and packaged apps, sorted. Blocking (file system, COM): workers only.
 pub fn discover() -> Vec<InstalledApp> {
@@ -42,11 +58,13 @@ pub fn discover_with(packaged: bool) -> Vec<InstalledApp> {
         .into_iter()
         .filter_map(programs)
         .collect();
-    let mut apps = discover_in(&roots);
+    let delegation = console::console_delegation();
+    let mut apps = discover_in(&roots, delegation);
     if packaged {
         apps.extend(apps_folder::discover());
-        sort(&mut apps);
     }
+    list_console_host(&mut apps, console_host(std::env::var_os("WINDIR")));
+    sort(&mut apps);
     apps
 }
 
@@ -56,7 +74,7 @@ fn sort(apps: &mut [InstalledApp]) {
 }
 
 /// Shortcuts below `roots` (earlier roots win on the same relative path), sorted like Linux.
-fn discover_in(roots: &[PathBuf]) -> Vec<InstalledApp> {
+fn discover_in(roots: &[PathBuf], delegation: ConsoleDelegation) -> Vec<InstalledApp> {
     let _com = ComGuard::new();
     let mut seen = HashSet::new();
     let mut apps = Vec::new();
@@ -72,7 +90,7 @@ fn discover_in(roots: &[PathBuf]) -> Vec<InstalledApp> {
             if !seen.insert(id.clone()) {
                 continue;
             }
-            if let Some(app) = prepare(&link, id) {
+            if let Some(app) = prepare(&link, id, delegation) {
                 apps.push(app);
             }
         }
@@ -167,7 +185,7 @@ fn resolve(link: &Path) -> Option<Shortcut> {
     }
 }
 
-fn prepare(link: &Path, id: String) -> Option<InstalledApp> {
+fn prepare(link: &Path, id: String, delegation: ConsoleDelegation) -> Option<InstalledApp> {
     let name = link.file_stem()?.to_string_lossy().into_owned();
     if name.to_lowercase().contains("uninstall") {
         return None;
@@ -199,7 +217,7 @@ fn prepare(link: &Path, id: String) -> Option<InstalledApp> {
         new_window_argv: None,
         start: Start::Spawn,
         icon: Some(IconSource::Shell(link.to_string_lossy().into_owned())),
-        opens_in_windows_terminal: false,
+        opens_in_windows_terminal: opens_in_windows_terminal(&file_name, delegation),
     })
 }
 
@@ -280,7 +298,13 @@ fn choose_terminal(apps: &[InstalledApp]) -> Option<&InstalledApp> {
     })
 }
 
-fn synthetic(id: &str, name: &str, program: PathBuf, exec: &[&str]) -> InstalledApp {
+fn synthetic(
+    id: &str,
+    name: &str,
+    program: PathBuf,
+    exec: &[&str],
+    opens_in_windows_terminal: bool,
+) -> InstalledApp {
     InstalledApp {
         application: Application {
             id: id.into(),
@@ -295,8 +319,42 @@ fn synthetic(id: &str, name: &str, program: PathBuf, exec: &[&str]) -> Installed
         new_window_argv: None,
         start: Start::Spawn,
         icon: None,
-        opens_in_windows_terminal: false,
+        opens_in_windows_terminal,
     }
+}
+
+/// The listed Console Host: `conhost.exe` without arguments (R6), its shell icon.
+fn console_host_app(conhost: PathBuf) -> InstalledApp {
+    let icon = Some(IconSource::Shell(conhost.to_string_lossy().into_owned()));
+    InstalledApp {
+        description: CONSOLE_HOST_DESCRIPTION.into(),
+        icon,
+        ..synthetic(CONSOLE_HOST_ID, "Console Host", conhost, &[], false)
+    }
+}
+
+/// Appends Console Host unless `conhost` is `None` or an entry already has its id.
+fn list_console_host(apps: &mut Vec<InstalledApp>, conhost: Option<PathBuf>) {
+    if let Some(conhost) = conhost {
+        if !apps.iter().any(|app| app.application.id == CONSOLE_HOST_ID) {
+            apps.push(console_host_app(conhost));
+        }
+    }
+}
+
+/// The last resort: `%ComSpec%` with `/C`, flagged like a shortcut to the same program.
+fn command_prompt(comspec: PathBuf, delegation: ConsoleDelegation) -> InstalledApp {
+    let file_name = comspec
+        .file_name()
+        .map(|name| name.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    synthetic(
+        "command-prompt",
+        "Command Prompt",
+        comspec,
+        &["/C"],
+        opens_in_windows_terminal(&file_name, delegation),
+    )
 }
 
 /// `conhost.exe` below `windir`, if present. It takes the command line directly and opens a
@@ -313,7 +371,7 @@ pub fn default_terminal(apps: &[InstalledApp]) -> Result<InstalledApp, String> {
         return Ok(app.clone());
     }
     if let Some(conhost) = console_host(std::env::var_os("WINDIR")) {
-        return Ok(synthetic("console-host", "Console Host", conhost, &[]));
+        return Ok(console_host_app(conhost));
     }
     let comspec = std::env::var_os("ComSpec")
         .filter(|value| !value.is_empty())
@@ -322,12 +380,7 @@ pub fn default_terminal(apps: &[InstalledApp]) -> Result<InstalledApp, String> {
     if comspec.as_os_str().is_empty() {
         return Err(NO_TERMINAL.into());
     }
-    Ok(synthetic(
-        "command-prompt",
-        "Command Prompt",
-        comspec,
-        &["/C"],
-    ))
+    Ok(command_prompt(comspec, console::console_delegation()))
 }
 
 #[cfg(test)]
@@ -460,7 +513,10 @@ mod tests {
         )
         .unwrap();
 
-        let apps = discover_in(&[user.0.clone(), system.0.clone()]);
+        let apps = discover_in(
+            &[user.0.clone(), system.0.clone()],
+            ConsoleDelegation::ConsoleHost,
+        );
         let ids: Vec<_> = apps.iter().map(|a| a.application.id.as_str()).collect();
         assert_eq!(ids, ["tools/demo", "other"]);
         let demo = &apps[0];
@@ -479,20 +535,25 @@ mod tests {
         let dir = Dir::new("term");
         let cmd = std::env::var("ComSpec").unwrap_or(r"C:\Windows\System32\cmd.exe".into());
         make_link(&dir.0.join("Command Prompt.lnk"), &cmd, "", "", "");
-        let apps = discover_in(std::slice::from_ref(&dir.0));
+        let apps = discover_in(std::slice::from_ref(&dir.0), ConsoleDelegation::ConsoleHost);
         assert_eq!(apps.len(), 1);
-        assert!(apps[0].is_terminal);
+        assert!(apps[0].is_terminal && !apps[0].opens_in_windows_terminal);
         assert_eq!(apps[0].terminal_exec, Some(vec!["/C".into()]));
         assert!(choose_terminal(&apps).is_none());
         let terminal = default_terminal(&apps).unwrap();
         assert!(terminal.is_terminal && terminal.terminal_exec.is_some());
         assert_eq!(terminal.application.id, "console-host");
         assert_eq!(terminal.terminal_exec, Some(vec![]));
+        assert!(!terminal.opens_in_windows_terminal);
         assert!(terminal.argv[0].to_lowercase().ends_with("conhost.exe"));
     }
 
     /// A Start menu holding fake terminals with the given executable names.
-    fn menu_with(tag: &str, names: &[&str]) -> (Dir, Vec<InstalledApp>) {
+    fn menu_with(
+        tag: &str,
+        names: &[&str],
+        delegation: ConsoleDelegation,
+    ) -> (Dir, Vec<InstalledApp>) {
         let dir = Dir::new(tag);
         for name in names {
             let exe = dir.0.join("bin").join(name);
@@ -506,14 +567,18 @@ mod tests {
                 "",
             );
         }
-        let apps = discover_in(std::slice::from_ref(&dir.0));
+        let apps = discover_in(std::slice::from_ref(&dir.0), delegation);
         (dir, apps)
     }
 
     #[test]
     fn an_emulator_in_the_start_menu_beats_windows_terminal() {
         let _com = ComGuard::new();
-        let (_dir, apps) = menu_with("emulator", &["wt.exe", "alacritty.exe"]);
+        let (_dir, apps) = menu_with(
+            "emulator",
+            &["wt.exe", "alacritty.exe"],
+            ConsoleDelegation::ConsoleHost,
+        );
         assert_eq!(apps.len(), 2);
         let terminal = default_terminal(&apps).unwrap();
         assert!(terminal.argv[0].ends_with("alacritty.exe"));
@@ -523,7 +588,7 @@ mod tests {
     #[test]
     fn windows_terminal_alone_is_not_the_default() {
         let _com = ComGuard::new();
-        let (_dir, apps) = menu_with("wtonly", &["wt.exe"]);
+        let (_dir, apps) = menu_with("wtonly", &["wt.exe"], ConsoleDelegation::ConsoleHost);
         assert!(apps[0].is_terminal && choose_terminal(&apps).is_none());
         assert_eq!(
             default_terminal(&apps).unwrap().application.id,
@@ -550,6 +615,7 @@ mod tests {
             "Console Host",
             PathBuf::from("conhost.exe"),
             &[],
+            false,
         );
         let command = conhost.terminal_command("echo a;b").unwrap();
         let args: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();
@@ -566,12 +632,101 @@ mod tests {
         let dir = Dir::new("icon");
         let link = dir.0.join("Demo.lnk");
         make_link(&link, &exe(), "", "", "");
-        let apps = discover_in(std::slice::from_ref(&dir.0));
+        let apps = discover_in(std::slice::from_ref(&dir.0), ConsoleDelegation::ConsoleHost);
         let path = link.to_string_lossy().into_owned();
         assert_eq!(apps[0].icon, Some(IconSource::Shell(path.clone())));
         let icon = crate::os::windows::icons::shell_icon(&path, 48).unwrap();
         assert!((1..=256).contains(&icon.width()) && (1..=256).contains(&icon.height()));
         assert!(icon.rgba().as_chunks::<4>().0.iter().any(|p| p[3] > 0));
+    }
+
+    #[test]
+    fn opens_in_windows_terminal_depends_on_program_and_setting() {
+        use ConsoleDelegation::{ConsoleHost, WindowsTerminal};
+        let table = [
+            ("wt.exe", true, true),
+            ("windowsterminal.exe", true, true),
+            ("cmd.exe", false, true),
+            ("powershell.exe", false, true),
+            ("pwsh.exe", false, true),
+            ("alacritty.exe", false, false),
+            ("conhost.exe", false, false),
+            ("notepad.exe", false, false),
+        ];
+        for (name, with_host, with_terminal) in table {
+            assert_eq!(
+                opens_in_windows_terminal(name, ConsoleHost),
+                with_host,
+                "{name}"
+            );
+            assert_eq!(
+                opens_in_windows_terminal(name, WindowsTerminal),
+                with_terminal,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn delegated_shells_are_flagged_in_the_start_menu() {
+        let _com = ComGuard::new();
+        let names = ["cmd.exe", "alacritty.exe", "wt.exe"];
+        let flagged = |delegation| {
+            let (_dir, apps) = menu_with("delegated", &names, delegation);
+            let mut flagged: Vec<String> = apps
+                .iter()
+                .filter(|app| app.opens_in_windows_terminal)
+                .map(|app| {
+                    Path::new(&app.argv[0])
+                        .file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned()
+                })
+                .collect();
+            flagged.sort();
+            flagged
+        };
+        assert_eq!(
+            flagged(ConsoleDelegation::WindowsTerminal),
+            ["cmd.exe", "wt.exe"]
+        );
+        assert_eq!(flagged(ConsoleDelegation::ConsoleHost), ["wt.exe"]);
+    }
+
+    #[test]
+    fn console_host_is_listed_once() {
+        let path = r"C:\Windows\System32\conhost.exe";
+        let mut apps = Vec::new();
+        list_console_host(&mut apps, None);
+        assert!(apps.is_empty());
+        list_console_host(&mut apps, Some(PathBuf::from(path)));
+        assert_eq!(apps.len(), 1);
+        let host = &apps[0];
+        assert_eq!(host.application.id, "console-host");
+        assert_eq!(host.application.name, "Console Host");
+        assert_eq!(
+            host.description,
+            "Classic console window that HerdCtrl can place"
+        );
+        assert!(host.is_terminal);
+        assert_eq!(host.terminal_exec, Some(vec![]));
+        assert_eq!(host.argv, [path]);
+        assert_eq!(host.icon, Some(IconSource::Shell(path.into())));
+        assert!(!host.opens_in_windows_terminal);
+        list_console_host(&mut apps, Some(PathBuf::from(path)));
+        assert_eq!(apps.len(), 1);
+    }
+
+    #[test]
+    fn command_prompt_is_flagged_only_when_delegated() {
+        let cmd = || PathBuf::from(r"C:\Windows\System32\cmd.exe");
+        let delegated = command_prompt(cmd(), ConsoleDelegation::WindowsTerminal);
+        assert!(delegated.opens_in_windows_terminal);
+        assert_eq!(delegated.application.id, "command-prompt");
+        assert_eq!(delegated.terminal_exec, Some(vec!["/C".into()]));
+        let classic = command_prompt(cmd(), ConsoleDelegation::ConsoleHost);
+        assert!(!classic.opens_in_windows_terminal);
     }
 
     #[test]
