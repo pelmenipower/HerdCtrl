@@ -199,6 +199,7 @@ fn prepare(link: &Path, id: String) -> Option<InstalledApp> {
         new_window_argv: None,
         start: Start::Spawn,
         icon: Some(IconSource::Shell(link.to_string_lossy().into_owned())),
+        opens_in_windows_terminal: false,
     })
 }
 
@@ -294,6 +295,7 @@ fn synthetic(id: &str, name: &str, program: PathBuf, exec: &[&str]) -> Installed
         new_window_argv: None,
         start: Start::Spawn,
         icon: None,
+        opens_in_windows_terminal: false,
     }
 }
 

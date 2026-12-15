@@ -61,6 +61,10 @@ pub struct InstalledApp {
     pub start: Start,
     /// The icon to show in the picker and inspector; `None` keeps the letter tile.
     pub icon: Option<IconSource>,
+    /// The app's windows open inside the running Windows Terminal process (Windows 11 default
+    /// terminal, or Windows Terminal itself), so HerdCtrl can neither match nor place them.
+    /// Always false on Linux.
+    pub opens_in_windows_terminal: bool,
 }
 
 impl InstalledApp {
@@ -131,6 +135,7 @@ mod tests {
             new_window_argv: None,
             start: Start::Spawn,
             icon: None,
+            opens_in_windows_terminal: false,
         }
     }
 

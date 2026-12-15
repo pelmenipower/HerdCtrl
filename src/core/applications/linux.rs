@@ -256,6 +256,7 @@ fn prepare(entry: &DesktopEntry, locales: &[String]) -> Result<InstalledApp, Str
         new_window_argv,
         start: Start::Spawn,
         icon: entry.icon().and_then(super::linux_icons::source),
+        opens_in_windows_terminal: false,
     })
 }
 
@@ -393,6 +394,7 @@ mod tests {
             new_window_argv: None,
             start: Start::Spawn,
             icon: None,
+            opens_in_windows_terminal: false,
         };
         let apps = vec![
             app("aaa.unusable", true, false),

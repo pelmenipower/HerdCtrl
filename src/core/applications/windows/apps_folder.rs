@@ -119,6 +119,7 @@ fn app(aumid: String, name: String) -> InstalledApp {
         new_window_argv: None,
         start: Start::Activate(aumid),
         icon,
+        opens_in_windows_terminal: false,
     }
 }
 

@@ -55,6 +55,7 @@ fn app(id: &str, name: &str, description: &str, terminal: bool) -> InstalledApp 
         new_window_argv: None,
         start: Start::Spawn,
         icon: None,
+        opens_in_windows_terminal: false,
     }
 }
 

@@ -172,6 +172,7 @@ mod tests {
             new_window_argv: None,
             start,
             icon: None,
+            opens_in_windows_terminal: false,
         }
     }
 

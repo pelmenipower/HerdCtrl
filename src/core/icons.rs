@@ -137,6 +137,7 @@ mod tests {
             new_window_argv: None,
             start: Start::Spawn,
             icon,
+            opens_in_windows_terminal: false,
         }
     }
 

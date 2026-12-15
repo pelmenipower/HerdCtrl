@@ -346,6 +346,7 @@ mod tests {
             new_window_argv: None,
             start: Start::Spawn,
             icon: None,
+            opens_in_windows_terminal: false,
         }];
         let mut picker = AppPicker::new(0, 0);
         for events in [vec![], vec![egui::Event::Text("term".into())]] {

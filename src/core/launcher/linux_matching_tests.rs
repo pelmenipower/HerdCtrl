@@ -27,6 +27,7 @@ fn exact_executable_identity_does_not_match_unrelated_apps() {
         new_window_argv: None,
         start: Start::Spawn,
         icon: None,
+        opens_in_windows_terminal: false,
     };
     let mut matcher = AppMatcher::new(&app, "");
     assert!(matcher.owns(&Identity {
@@ -89,6 +90,7 @@ fn terminal_programs_do_not_reuse_other_programs_or_ambiguous_windows() {
         new_window_argv: None,
         start: Start::Spawn,
         icon: None,
+        opens_in_windows_terminal: false,
     };
     let window = Window {
         id: "1".into(),

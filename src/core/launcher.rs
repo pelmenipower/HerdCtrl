@@ -216,6 +216,10 @@ pub fn launch(view: View, events: Sender<Report>, cancel: Arc<AtomicBool>) {
                     ));
                     continue;
                 }
+                if let Some(error) = selected_app.as_ref().and_then(windows_terminal_block) {
+                    let _ = events.send(Report::zone(index, &zone.name, Outcome::Failed(error)));
+                    continue;
+                }
                 let matcher = selected_app
                     .as_ref()
                     .map(|app| matching::AppMatcher::new(app, script));
@@ -342,6 +346,15 @@ fn script(zone: &super::config::Zone) -> &str {
     } else {
         &zone.terminal_command
     }
+}
+
+/// Why a zone with this app must not start: its window would belong to Windows Terminal.
+const WINDOWS_TERMINAL_MESSAGE: &str = "Windows Terminal would host this window, which HerdCtrl cannot place. Nothing was started. Choose Console Host for this zone, or set Terminal to Windows Console Host under For developers in Windows Settings.";
+
+/// Why a zone must not start: its window would belong to Windows Terminal. Pure.
+fn windows_terminal_block(app: &applications::InstalledApp) -> Option<String> {
+    app.opens_in_windows_terminal
+        .then(|| WINDOWS_TERMINAL_MESSAGE.to_string())
 }
 
 fn select_app(
@@ -638,7 +651,19 @@ mod tests {
             new_window_argv: None,
             start: applications::Start::Spawn,
             icon: None,
+            opens_in_windows_terminal: false,
         }
+    }
+
+    #[test]
+    fn only_apps_hosted_by_windows_terminal_are_blocked() {
+        let mut app = installed_app();
+        assert_eq!(windows_terminal_block(&app), None);
+        app.opens_in_windows_terminal = true;
+        assert_eq!(
+            windows_terminal_block(&app).as_deref(),
+            Some("Windows Terminal would host this window, which HerdCtrl cannot place. Nothing was started. Choose Console Host for this zone, or set Terminal to Windows Console Host under For developers in Windows Settings.")
+        );
     }
 
     #[test]
