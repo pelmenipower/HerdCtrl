@@ -381,6 +381,22 @@ fn icons_inspector(d: &mut Dashboard) {
     d.selected_zone = Some(0);
 }
 
+/// Zone 2 uses Windows PowerShell, whose window Windows 11 hands to Windows Terminal.
+fn delegation(d: &mut Dashboard) {
+    let mut shell = app("windows-powershell", "Windows PowerShell", "", true);
+    shell.opens_in_windows_terminal = true;
+    d.applications.push(shell);
+    d.config.views[0].zones[1].application = Some(Application {
+        id: "windows-powershell".into(),
+        name: "Windows PowerShell".into(),
+    });
+}
+
+fn delegation_picker(d: &mut Dashboard) {
+    delegation(d);
+    picker(d);
+}
+
 fn recording(d: &mut Dashboard) {
     d.hotkey_recorder = Recorder::recording();
     d.dirty = true;
@@ -462,6 +478,12 @@ fn render_ui_snapshots() {
         render_icons(&format!("icons-{suffix}"), theme);
         render(&format!("icons-picker-{suffix}"), theme, icons_picker);
         render(&format!("icons-inspector-{suffix}"), theme, icons_inspector);
+        render(&format!("delegation-inspector-{suffix}"), theme, delegation);
+        render(
+            &format!("delegation-picker-{suffix}"),
+            theme,
+            delegation_picker,
+        );
     }
 }
 

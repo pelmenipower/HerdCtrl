@@ -50,7 +50,7 @@ You open the same windows every morning: a browser on the left screen, the edito
 
 **Runs where you work**
 - **Linux:** Ubuntu on X11 and GNOME 50 on Wayland (with the bundled Shell extension).
-- **Windows 10 and 11:** the same editor, tray and hotkeys, natively. Microsoft Store apps such as Notepad can be chosen like any other app.
+- **Windows 10 and 11:** the same editor, tray and hotkeys, natively. Microsoft Store apps such as Notepad can be chosen like any other app. Console zones use a classic console window, and the editor says when a chosen shell would open in Windows Terminal instead.
 - **One-command install and updates** per user, with checksum verification and no administrator rights.
 
 ## Screenshots

@@ -398,3 +398,14 @@ Branch `feature/app-icons`, Windows 11 Enterprise 10.0.26100 (German interface),
 - Risk: `GetImage` loads the shell's icon code into the editor process and can take long for a `.lnk` whose target is on an unreachable network drive. Both affect only the worker; no program is started.
 
 Not yet verified: the icons on a real Linux desktop, and by eye on a real Windows desktop beyond the rendered snapshots.
+
+## Windows Terminal delegation hint — 2026-12-15
+
+Branch `feature/terminal-delegation-hint`, Windows 11 Enterprise build 26100. Cause verified before the change (read only): the user's zone used Windows PowerShell with `herdr`; `HKCU\Console\%%Startup` does not exist, so Windows 11 hands new console windows to Windows Terminal, the window belongs to `WindowsTerminal.exe`, and the zone failed after 5 s.
+
+- Build detection: `RtlGetVersion` (ntdll, `raw-dylib`) returns 26100; `GetVersionExW` returns 6.2.9200 without a compatibility manifest and is not used. No crate or `windows` feature added; `Cargo.lock` unchanged.
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` on Windows and for `x86_64-unknown-linux-gnu`: clean. `cargo test --locked`: 346 passed, 12 ignored (335 before).
+- `render_ui_snapshots`: `edit-*` and `picker-*` byte-identical to the state before the UI change; new `delegation-inspector-*` and `delegation-picker-*` checked by eye in both themes (hint wraps inside the inspector card, picker note with warning icon, name not covered). Gallery unchanged.
+- Release binary (`cargo build --release --locked`, Windows): 7,886,336 bytes (7,879,680 before).
+- No test starts `conhost.exe`, a shell or Windows Terminal, and none reads the machine's delegation setting.
+- Not measured: a Console Host zone without a program in terminal (conhost starts its built-in `cmd.exe`; opening a real window needs the user's approval). The `wt.exe` variant of `check-windows.ps1 -TerminalProbe` is now refused before it starts; it was a measurement, not an acceptance.
