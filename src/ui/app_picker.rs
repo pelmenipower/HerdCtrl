@@ -224,6 +224,20 @@ fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(2.0);
 }
 
+/// Replaces the description of an app whose window would open in Windows Terminal.
+const WINDOWS_TERMINAL_NOTE: &str = "Opens in Windows Terminal · cannot be placed";
+
+/// The row's second line and whether it carries the warning icon. Pure.
+fn row_detail(app: &InstalledApp) -> Option<(&str, bool)> {
+    if app.opens_in_windows_terminal {
+        Some((WINDOWS_TERMINAL_NOTE, true))
+    } else if !app.description.is_empty() {
+        Some((app.description.as_str(), false))
+    } else {
+        None
+    }
+}
+
 fn row(
     ui: &mut egui::Ui,
     app: &InstalledApp,
@@ -274,7 +288,8 @@ fn row(
         tile.right() + 12.0..=right,
         rect.y_range(),
     ));
-    let name_y = if app.description.is_empty() {
+    let detail = row_detail(app);
+    let name_y = if detail.is_none() {
         rect.center().y - 8.0
     } else {
         rect.top() + 6.0
@@ -286,19 +301,33 @@ fn row(
         Role::Strong.font(),
         p.text_primary,
     );
-    if !app.description.is_empty() {
+    if let Some((note, warn)) = detail {
+        let x0 = tile.right() + 12.0;
         let mut job = egui::text::LayoutJob::simple_singleline(
-            app.description.clone(),
+            note.to_owned(),
             Role::Body.font(),
             p.text_muted,
         );
-        job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(if warn {
+            (width - 20.0).max(10.0)
+        } else {
+            width
+        });
         let galley = ui.fonts(|fonts| fonts.layout_job(job));
-        clip.galley(
-            egui::pos2(tile.right() + 12.0, rect.top() + 24.0),
-            galley,
-            p.text_muted,
-        );
+        let y = rect.top() + 24.0;
+        if warn {
+            Icon::Warning.paint(
+                &clip,
+                egui::Rect::from_min_size(
+                    egui::pos2(x0, y + (galley.size().y - 14.0).max(0.0) / 2.0),
+                    Vec2::splat(14.0),
+                ),
+                p.text_muted,
+            );
+            clip.galley(egui::pos2(x0 + 20.0, y), galley, p.text_muted);
+        } else {
+            clip.galley(egui::pos2(x0, y), galley, p.text_muted);
+        }
     }
     response
 }
@@ -307,6 +336,42 @@ fn row(
 mod tests {
     use super::*;
     use crate::core::applications::Start;
+
+    fn app_with(description: &str, flagged: bool) -> InstalledApp {
+        InstalledApp {
+            application: Application {
+                id: "t".into(),
+                name: "T".into(),
+            },
+            description: description.into(),
+            argv: vec![],
+            directory: None,
+            desktop_file: "t".into(),
+            is_terminal: true,
+            terminal_exec: None,
+            new_window_argv: None,
+            start: Start::Spawn,
+            icon: None,
+            opens_in_windows_terminal: flagged,
+        }
+    }
+
+    #[test]
+    fn row_detail_prefers_the_windows_terminal_note() {
+        assert_eq!(
+            row_detail(&app_with("Open a terminal", true)),
+            Some((WINDOWS_TERMINAL_NOTE, true))
+        );
+        assert_eq!(
+            row_detail(&app_with("", true)),
+            Some((WINDOWS_TERMINAL_NOTE, true))
+        );
+        assert_eq!(
+            row_detail(&app_with("Open a terminal", false)),
+            Some(("Open a terminal", false))
+        );
+        assert_eq!(row_detail(&app_with("", false)), None);
+    }
 
     #[test]
     fn loading_state_renders_and_keeps_the_picker_open() {

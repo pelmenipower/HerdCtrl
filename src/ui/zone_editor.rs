@@ -37,6 +37,9 @@ pub struct EditorModel<'a> {
     pub icons: &'a HashMap<String, egui::TextureHandle>,
 }
 
+/// Shown under the application when its window would open in Windows Terminal.
+const WINDOWS_TERMINAL_HINT: &str = "Opens in Windows Terminal, which HerdCtrl cannot place. Choose Console Host, or set Terminal to Windows Console Host under For developers in Windows Settings.";
+
 /// Shows the properties of the zone in `model`.
 pub fn edit(ui: &mut egui::Ui, model: EditorModel) -> Outcome {
     let EditorModel {
@@ -59,6 +62,7 @@ pub fn edit(ui: &mut egui::Ui, model: EditorModel) -> Outcome {
             .find(|app| app.application.id == selected.id)
     });
     let is_terminal = installed.is_some_and(|app| app.is_terminal);
+    let opens_in_windows_terminal = installed.is_some_and(|app| app.opens_in_windows_terminal);
     let is_packaged = installed.is_some_and(|app| matches!(app.start, Start::Activate(_)));
     let missing = zone.application.is_some() && installed.is_none() && !applications_loading;
     ui.spacing_mut().item_spacing.y = tokens::SPACE[2];
@@ -149,6 +153,18 @@ pub fn edit(ui: &mut egui::Ui, model: EditorModel) -> Outcome {
             });
             if missing {
                 ui.label(theme::text(Role::Body, "Not installed").color(p.text_danger));
+            }
+            if opens_in_windows_terminal {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = tokens::SPACE[3];
+                    Icon::Warning.ui(ui, 14.0, p.text_muted);
+                    ui.add(
+                        egui::Label::new(
+                            theme::text(Role::Body, WINDOWS_TERMINAL_HINT).color(p.text_muted),
+                        )
+                        .wrap(),
+                    );
+                });
             }
         });
     ui.add_space(tokens::SPACE[3]);
@@ -466,6 +482,21 @@ mod tests {
             "{:?}",
             delay.value()
         );
+    }
+
+    #[test]
+    fn an_app_hosted_by_windows_terminal_shows_the_hint() {
+        let mut shell = installed("pwsh", true);
+        shell.opens_in_windows_terminal = true;
+        let harness = harness(fixture(Some(("pwsh", "pwsh")), vec![shell]));
+        assert!(harness.query_by_label(WINDOWS_TERMINAL_HINT).is_some());
+        assert!(harness.query_by_label("A text editor").is_some());
+        assert!(harness.query_by_label("PROGRAM IN TERMINAL").is_some());
+        let harness = super::tests::harness(fixture(
+            Some(("term", "term")),
+            vec![installed("term", true)],
+        ));
+        assert!(harness.query_by_label(WINDOWS_TERMINAL_HINT).is_none());
     }
 
     #[test]
