@@ -46,12 +46,12 @@ export class Controller {
                 if (!window)
                     throw new Error('Window disappeared or its process changed');
                 if (!monitor)
-                    throw new Error(`Monitor ${request.monitor} is disconnected`);
+                    throw new Error(`Display ${request.monitor} is disconnected`);
                 const {x, y, width, height} = request;
                 if (![x, y, width, height].every(Number.isSafeInteger) || width < 1 || height < 1 ||
                     x < monitor.x || y < monitor.y ||
                     x + width > monitor.x + monitor.width || y + height > monitor.y + monitor.height)
-                    throw new Error('Target rectangle is outside the current monitor');
+                    throw new Error('Target rectangle is outside the current display');
                 this.host.position(request);
                 result = null;
                 break;
@@ -75,9 +75,9 @@ export class Controller {
                         if (action)
                             this.actions.set(action, binding.id);
                         else
-                            errors.push(`View ${binding.id + 1}: shortcut ${binding.accelerator} is unavailable`);
+                            errors.push(`Workspace ${binding.id + 1}: shortcut ${binding.accelerator} is unavailable`);
                     } catch (error) {
-                        errors.push(`View ${binding.id + 1}: ${error.message}`);
+                        errors.push(`Workspace ${binding.id + 1}: ${error.message}`);
                     }
                 }
                 result = errors;

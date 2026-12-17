@@ -157,10 +157,9 @@ fn drawing_outside_monitor_clamps_the_finished_zone() {
 #[test]
 fn imprecise_adjacent_draws_dock_without_overlap_and_resize_cannot_cross_neighbour() {
     let mut editor = Editor::new();
-    let left = 281.33334;
-    let top = 40.0;
-    let width = 437.33334;
-    let height = 246.0;
+    let area = Rect::from_min_size(Pos2::new(8.0, 8.0), Vec2::new(984.0, 310.0));
+    let screen = preview_screens(area, &editor.monitors)[0].1;
+    let (left, top, width, height) = (screen.left(), screen.top(), screen.width(), screen.height());
     editor.canvas.drawing = true;
     editor.frame(Vec::new());
     editor.pointer(left + 2.0, top + 2.0, Some(true));
@@ -295,22 +294,13 @@ impl Editor {
     }
 
     fn screen(&self, name: &str) -> Rect {
-        // Fixed 1000x600 test surface: canvas is 984x310 at (8,8).
-        // Desktop extents are (-1920,-1080)..(2560,2000).
-        let factor = 224.0 / 3080.0;
-        let origin = Pos2::new(500.0, 163.0)
-            - (Vec2::new(4480.0, 3080.0) * factor + Vec2::new(0.0, 22.0)) / 2.0;
-        let monitor = self
-            .monitors
-            .iter()
-            .find(|monitor| monitor.name == name)
-            .unwrap();
-        Rect::from_min_size(
-            origin
-                + Vec2::new((monitor.x + 1920) as f32, (monitor.y + 1080) as f32) * factor
-                + Vec2::new(0.0, if monitor.y == 800 { 22.0 } else { 0.0 }),
-            Vec2::new(monitor.width as f32, monitor.height as f32) * factor,
-        )
+        // Fixed 1000x600 test surface: the canvas is 984x310 at (8,8).
+        let area = Rect::from_min_size(Pos2::new(8.0, 8.0), Vec2::new(984.0, 310.0));
+        preview_screens(area, &self.monitors)
+            .into_iter()
+            .find(|(monitor, _)| monitor.name == name)
+            .unwrap()
+            .1
     }
 
     fn transfer(&mut self, source: &str, target: &str) {
@@ -477,5 +467,479 @@ fn monitor_captions_have_separate_space_without_distorting_screens() {
             },
         );
         assert_eq!(full_zone, *screen);
+    }
+}
+
+#[test]
+fn monitor_label_steps_down_until_it_fits() {
+    let measure = |text: &str| text.chars().count() as f32 * 6.0;
+    assert_eq!(
+        monitor_label(2, "DP-5", 1920, 1200, 500.0, measure),
+        "2 · DP-5 · 1920 × 1200"
+    );
+    assert_eq!(
+        monitor_label(2, "DP-5", 1920, 1200, 100.0, measure),
+        "2 · DP-5"
+    );
+    assert_eq!(monitor_label(2, "DP-5", 1920, 1200, 20.0, measure), "2");
+    assert_eq!(monitor_label(2, "DP-5", 1920, 1200, 1.0, measure), "2");
+}
+
+#[test]
+fn preview_uses_the_height() {
+    let monitor = |name: &str, y: i32| Monitor {
+        name: name.into(),
+        x: 0,
+        y,
+        width: 1920,
+        height: 1080,
+        scale: 1.0,
+        work_area: None,
+    };
+    let monitors = [monitor("Top", 0), monitor("Bottom", 1080)];
+    let area = Rect::from_min_size(Pos2::new(8.0, 8.0), Vec2::new(984.0, 400.0));
+    let screens = preview_screens(area, &monitors);
+    let top = screens
+        .iter()
+        .map(|(_, r)| r.top())
+        .fold(f32::MAX, f32::min)
+        - 18.0;
+    let bottom = screens
+        .iter()
+        .map(|(_, r)| r.bottom())
+        .fold(f32::MIN, f32::max);
+    assert!(area.contains_rect(Rect::from_min_max(
+        Pos2::new(area.left(), top),
+        Pos2::new(area.right(), bottom)
+    )));
+    assert!(bottom - top >= 0.9 * area.height(), "{}", bottom - top);
+}
+
+fn bounds(x: f32, y: f32, width: f32, height: f32) -> Bounds {
+    Bounds {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+fn near(actual: Bounds, expected: [f32; 4]) {
+    for (a, e) in values(actual).into_iter().zip(expected) {
+        assert!((a - e).abs() < 0.00001, "{actual:?} != {expected:?}");
+    }
+}
+
+#[test]
+fn nudge_moves_by_one_step_in_every_direction() {
+    let zone = bounds(0.1, 0.2, 0.3, 0.4);
+    near(
+        nudge(zone, Key::ArrowRight, false, 0.01),
+        [0.11, 0.2, 0.3, 0.4],
+    );
+    near(
+        nudge(zone, Key::ArrowLeft, false, 0.01),
+        [0.09, 0.2, 0.3, 0.4],
+    );
+    near(
+        nudge(zone, Key::ArrowDown, false, 0.01),
+        [0.1, 0.21, 0.3, 0.4],
+    );
+    near(
+        nudge(zone, Key::ArrowUp, false, 0.01),
+        [0.1, 0.19, 0.3, 0.4],
+    );
+    near(nudge(zone, Key::Enter, false, 0.01), values(zone));
+}
+
+#[test]
+fn nudge_stops_at_the_edges_of_the_work_area() {
+    let half = |x, y, key| nudge(bounds(x, y, 0.5, 0.5), key, false, 0.01);
+    near(half(0.0, 0.0, Key::ArrowLeft), [0.0, 0.0, 0.5, 0.5]);
+    near(half(0.0, 0.0, Key::ArrowUp), [0.0, 0.0, 0.5, 0.5]);
+    near(half(0.5, 0.5, Key::ArrowRight), [0.5, 0.5, 0.5, 0.5]);
+    near(half(0.5, 0.5, Key::ArrowDown), [0.5, 0.5, 0.5, 0.5]);
+}
+
+#[test]
+fn nudge_with_shift_resizes_and_keeps_the_origin() {
+    let zone = bounds(0.1, 0.2, 0.3, 0.4);
+    near(
+        nudge(zone, Key::ArrowRight, true, 0.01),
+        [0.1, 0.2, 0.31, 0.4],
+    );
+    near(
+        nudge(zone, Key::ArrowLeft, true, 0.01),
+        [0.1, 0.2, 0.29, 0.4],
+    );
+    near(
+        nudge(zone, Key::ArrowDown, true, 0.01),
+        [0.1, 0.2, 0.3, 0.41],
+    );
+    near(nudge(zone, Key::ArrowUp, true, 0.01), [0.1, 0.2, 0.3, 0.39]);
+}
+
+#[test]
+fn nudge_resize_keeps_the_minimum_and_the_work_area() {
+    let tiny = bounds(0.2, 0.2, 0.01, 0.01);
+    near(
+        nudge(tiny, Key::ArrowLeft, true, 0.01),
+        [0.2, 0.2, 0.01, 0.01],
+    );
+    near(
+        nudge(tiny, Key::ArrowUp, true, 0.01),
+        [0.2, 0.2, 0.01, 0.01],
+    );
+    let corner = bounds(0.5, 0.5, 0.5, 0.5);
+    near(
+        nudge(corner, Key::ArrowRight, true, 0.01),
+        [0.5, 0.5, 0.5, 0.5],
+    );
+    near(
+        nudge(corner, Key::ArrowDown, true, 0.01),
+        [0.5, 0.5, 0.5, 0.5],
+    );
+}
+
+const SIZE: Vec2 = Vec2::new(400.0, 300.0);
+
+#[test]
+fn key_step_without_snapping_is_the_plain_nudge() {
+    let zone = bounds(0.25, 0.1, 0.2, 0.2);
+    let moved = key_step(zone, Key::ArrowRight, false, false, &[], SIZE, false).unwrap();
+    near(moved, [0.26, 0.1, 0.2, 0.2]);
+    // Alt bypasses snapping, too.
+    let moved = key_step(zone, Key::ArrowRight, false, true, &[], SIZE, true).unwrap();
+    near(moved, [0.26, 0.1, 0.2, 0.2]);
+    let at_edge = bounds(0.0, 0.0, 0.5, 0.5);
+    assert!(key_step(at_edge, Key::ArrowLeft, false, true, &[], SIZE, true).is_none());
+}
+
+#[test]
+fn key_step_is_not_held_back_by_a_snap_line() {
+    // x = 0.25 is a grid line; a step of 1 % is inside the snap range.
+    let zone = bounds(0.25, 0.1, 0.2, 0.2);
+    let moved = key_step(zone, Key::ArrowRight, false, false, &[], SIZE, true).unwrap();
+    near(moved, [0.26, 0.1, 0.2, 0.2]);
+    let grown = key_step(zone, Key::ArrowRight, true, false, &[], SIZE, true).unwrap();
+    assert!(grown.width > zone.width);
+}
+
+#[test]
+fn key_step_never_pushes_into_a_neighbour() {
+    let zone = bounds(0.25, 0.1, 0.2, 0.2);
+    let neighbour = bounds(0.45, 0.0, 0.3, 1.0);
+    for shift in [false, true] {
+        let result = key_step(
+            zone,
+            Key::ArrowRight,
+            shift,
+            false,
+            &[neighbour],
+            SIZE,
+            true,
+        );
+        assert!(result.is_none_or(|next| !docking::overlaps(next, neighbour)));
+    }
+}
+
+#[test]
+fn resizing_any_corner_keeps_the_opposite_corner() {
+    let zone = bounds(0.4, 0.4, 0.2, 0.2);
+    let drag = |corner, dx, dy| resize_corner(corner, zone, Vec2::new(dx, dy), &[], SIZE, false);
+    near(drag(Corner::Nw, -0.1, -0.1).unwrap(), [0.3, 0.3, 0.3, 0.3]);
+    near(drag(Corner::Ne, 0.1, -0.1).unwrap(), [0.4, 0.3, 0.3, 0.3]);
+    near(drag(Corner::Sw, -0.1, 0.1).unwrap(), [0.3, 0.4, 0.3, 0.3]);
+    near(drag(Corner::Se, 0.1, 0.1).unwrap(), [0.4, 0.4, 0.3, 0.3]);
+    // Shrinking works from every corner as well.
+    near(
+        drag(Corner::Nw, 0.05, 0.05).unwrap(),
+        [0.45, 0.45, 0.15, 0.15],
+    );
+    near(
+        drag(Corner::Se, -0.05, -0.05).unwrap(),
+        [0.4, 0.4, 0.15, 0.15],
+    );
+}
+
+#[test]
+fn resizing_a_corner_stays_in_the_work_area_and_above_the_minimum() {
+    let zone = bounds(0.4, 0.4, 0.2, 0.2);
+    near(
+        resize_corner(Corner::Se, zone, Vec2::splat(5.0), &[], SIZE, false).unwrap(),
+        [0.4, 0.4, 0.6, 0.6],
+    );
+    near(
+        resize_corner(Corner::Nw, zone, Vec2::splat(-5.0), &[], SIZE, false).unwrap(),
+        [0.0, 0.0, 0.6, 0.6],
+    );
+    near(
+        resize_corner(Corner::Nw, zone, Vec2::splat(0.199), &[], SIZE, false).unwrap(),
+        [0.59, 0.59, 0.01, 0.01],
+    );
+}
+
+#[test]
+fn resizing_a_corner_with_snapping_cannot_cross_a_neighbour() {
+    let zone = bounds(0.4, 0.4, 0.2, 0.2);
+    let neighbour = bounds(0.0, 0.0, 0.3, 1.0);
+    let delta = Vec2::new(-0.3, 0.0);
+    let next = resize_corner(Corner::Nw, zone, delta, &[neighbour], SIZE, true).unwrap();
+    assert!(!docking::overlaps(next, neighbour));
+    assert!((next.x + next.width - 0.6).abs() < 0.00001);
+}
+
+fn look(active: bool, overlap: bool, state: Option<&ZoneState>) -> ZoneLook {
+    let motion = theme::Motion::FULL;
+    zone_look(&theme::dark(), 0.0, motion, active, overlap, state)
+}
+
+fn placed() -> ZoneState {
+    ZoneState::Placed {
+        reused: false,
+        after: std::time::Duration::ZERO,
+    }
+}
+
+#[test]
+fn idle_and_selected_zones_look_as_designed() {
+    let p = theme::dark();
+    let idle = look(false, false, None);
+    assert_eq!(
+        (idle.fill, idle.edge, idle.width),
+        (p.bg_raised, p.border_strong, 1.0)
+    );
+    assert!(!idle.dashed && idle.caption.is_none());
+    let selected = look(true, false, None);
+    assert_eq!(
+        (selected.fill, selected.edge, selected.width),
+        (p.accent_soft, p.accent, 2.0)
+    );
+}
+
+#[test]
+fn launch_states_decide_border_fill_and_word() {
+    let p = theme::dark();
+    let waiting = look(false, false, Some(&ZoneState::Waiting));
+    assert!(waiting.dashed);
+    assert_eq!(
+        (waiting.fill, waiting.edge, waiting.width),
+        (Color32::TRANSPARENT, p.border_strong, 1.0)
+    );
+    assert_eq!(waiting.caption.unwrap().text, "Waiting");
+
+    let placing = look(false, false, Some(&ZoneState::Placing));
+    assert_eq!((placing.edge, placing.width), (p.accent, 2.0));
+    assert_eq!(
+        placing.fill,
+        theme::pulse_fill(&p, 0.0, theme::Motion::FULL)
+    );
+    assert_eq!(placing.caption.unwrap().text, "placing…");
+
+    let done = look(false, false, Some(&placed()));
+    assert_eq!(
+        (done.fill, done.edge, done.width),
+        (p.status_ok_soft, p.status_ok, 2.0)
+    );
+    let caption = done.caption.unwrap();
+    assert_eq!(
+        (caption.icon, caption.text.as_str()),
+        (Some(Icon::Check), "Placed")
+    );
+
+    let failed = look(false, false, Some(&ZoneState::Failed("Disk full".into())));
+    assert_eq!(
+        (failed.fill, failed.edge, failed.width),
+        (p.status_error_soft, p.status_error, 2.0)
+    );
+    let caption = failed.caption.unwrap();
+    assert_eq!(
+        (caption.icon, caption.text.as_str(), caption.color),
+        (Some(Icon::Error), "Disk full", p.text_danger)
+    );
+
+    let abort = ZoneState::Failed(crate::core::launcher::ABORTED.into());
+    let aborted = look(false, false, Some(&abort));
+    assert_eq!(aborted.caption.unwrap().text, "Aborted");
+}
+
+#[test]
+fn the_six_states_are_told_apart() {
+    let states = [
+        look(false, false, None),
+        look(true, false, None),
+        look(false, false, Some(&ZoneState::Waiting)),
+        look(false, false, Some(&ZoneState::Placing)),
+        look(false, false, Some(&placed())),
+        look(false, false, Some(&ZoneState::Failed("x".into()))),
+    ];
+    for (i, a) in states.iter().enumerate() {
+        for b in &states[i + 1..] {
+            assert_ne!(a, b);
+        }
+    }
+}
+
+#[test]
+fn selection_adds_to_a_launch_state_without_replacing_it() {
+    assert_eq!(
+        look(true, false, Some(&placed())),
+        look(false, false, Some(&placed()))
+    );
+}
+
+#[test]
+fn overlap_is_dashed_and_shows_only_without_a_launch_state() {
+    let p = theme::dark();
+    let overlapping = look(false, true, None);
+    assert!(overlapping.dashed);
+    assert_eq!(
+        (overlapping.fill, overlapping.edge, overlapping.width),
+        (p.bg_raised, p.border_strong, 1.0)
+    );
+    assert_eq!(
+        look(false, true, Some(&placed())),
+        look(false, false, Some(&placed()))
+    );
+}
+
+#[test]
+fn failure_reasons_are_cut_to_forty_characters() {
+    let exact = "a".repeat(40);
+    assert_eq!(short_reason(&exact), exact);
+    let cut = short_reason(&"b".repeat(41));
+    assert_eq!(cut.chars().count(), 40);
+    assert!(cut.ends_with('…'));
+}
+
+mod keyboard {
+    use super::*;
+    use egui_kittest::{kittest::Queryable, Harness};
+
+    struct Kit {
+        canvas: Canvas,
+        view: View,
+        selected: Option<usize>,
+        monitors: Vec<Monitor>,
+        themed: bool,
+    }
+
+    fn zone(name: &str, monitor: &str, x: f32) -> Zone {
+        Zone {
+            name: name.into(),
+            monitor: monitor.into(),
+            command: String::new(),
+            application: None,
+            terminal_command: String::new(),
+            run_in_terminal: false,
+            delay_ms: 0,
+            bounds: bounds(x, 0.1, 0.2, 0.2),
+        }
+    }
+
+    fn monitor(name: &str, x: i32) -> Monitor {
+        Monitor {
+            name: name.into(),
+            x,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale: 1.0,
+            work_area: None,
+        }
+    }
+
+    fn harness(zones: Vec<Zone>) -> Harness<'static, Kit> {
+        let kit = Kit {
+            canvas: Canvas::default(),
+            view: View {
+                name: "Keys".into(),
+                hotkey: String::new(),
+                zones,
+            },
+            selected: None,
+            monitors: vec![monitor("DP-1", 0), monitor("DP-2", 1920)],
+            themed: false,
+        };
+        let mut harness = Harness::builder()
+            .with_size(Vec2::new(1000.0, 600.0))
+            .build_ui_state(
+                |ui, kit: &mut Kit| {
+                    // Fonts set in one frame apply from the next.
+                    if !kit.themed {
+                        theme::install(ui.ctx());
+                        kit.themed = true;
+                        return;
+                    }
+                    kit.canvas
+                        .show(ui, &kit.monitors, &mut kit.view, &mut kit.selected);
+                },
+                kit,
+            );
+        harness.run_steps(2);
+        harness
+    }
+
+    #[test]
+    fn arrow_right_moves_the_focused_zone_by_one_percent() {
+        let mut harness = harness(vec![zone("One", "DP-1", 0.1)]);
+        harness.get_by_label("Zone 1 · Choose an app").focus();
+        harness.run_steps(3);
+        harness.press_key(Key::ArrowRight);
+        harness.run_steps(2);
+        let bounds = harness.state().view.zones[0].bounds;
+        assert!((bounds.x - 0.11).abs() < 0.00001, "x = {}", bounds.x);
+        assert_eq!((bounds.y, bounds.width, bounds.height), (0.1, 0.2, 0.2));
+    }
+
+    #[test]
+    fn shift_arrow_resizes_and_delete_asks_for_removal() {
+        let mut harness = harness(vec![zone("One", "DP-1", 0.1)]);
+        harness.get_by_label("Zone 1 · Choose an app").focus();
+        harness.run_steps(3);
+        harness.press_key_modifiers(egui::Modifiers::SHIFT, Key::ArrowDown);
+        harness.run_steps(2);
+        let bounds = harness.state().view.zones[0].bounds;
+        assert!(
+            (bounds.height - 0.21).abs() < 0.00001,
+            "h = {}",
+            bounds.height
+        );
+        assert!(bounds.x == 0.1 && (bounds.width - 0.2).abs() < 0.00001);
+        assert_eq!(harness.state().canvas.delete_request, None);
+        harness.press_key(Key::Delete);
+        harness.run_steps(2);
+        assert_eq!(harness.state().canvas.delete_request, Some(0));
+        assert_eq!(harness.state().view.zones.len(), 1);
+    }
+
+    #[test]
+    fn tab_visits_the_zones_in_list_order_not_monitor_order() {
+        // Zones 1 and 3 live on the second monitor, which is drawn after the first.
+        let mut harness = harness(vec![
+            zone("One", "DP-2", 0.1),
+            zone("Two", "DP-1", 0.1),
+            zone("Three", "DP-2", 0.5),
+        ]);
+        let focused = |harness: &Harness<'_, Kit>| {
+            ["Zone 1", "Zone 2", "Zone 3"]
+                .into_iter()
+                .find(|label| {
+                    harness
+                        .get_by_label(&format!("{label} · Choose an app"))
+                        .is_focused()
+                })
+                .map(str::to_string)
+        };
+        let mut order = Vec::new();
+        for _ in 0..3 {
+            harness.press_key(Key::Tab);
+            harness.run_steps(2);
+            order.push(focused(&harness));
+        }
+        assert_eq!(
+            order,
+            ["Zone 1", "Zone 2", "Zone 3"].map(|label| Some(label.to_string()))
+        );
     }
 }

@@ -73,7 +73,7 @@ export default class HerdCtrlExtension extends Extension {
         const window = this._windows().find(w => String(w.get_id()) === request.id && w.get_pid() === request.pid);
         const monitor = this._monitors().find(m => m.name === request.monitor);
         if (!window || !monitor)
-            throw new Error('Window or monitor disappeared');
+            throw new Error('Window or display disappeared');
         window.unmake_fullscreen();
         window.unmaximize();
         window.unminimize();

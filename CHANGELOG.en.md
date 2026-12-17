@@ -4,13 +4,31 @@ All notable changes to HerdCtrl. Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md).
 
 ## [Unreleased]
 
+### Interface
+
+- New: the application picker and the inspector show each application's icon (the shell icon on Windows, a PNG from the icon theme on Linux). Icons load in the background after the list; without an icon the letter tile stays. Limit: on Linux, apps whose icon is only an SVG keep the letter.
+- New: the editor is rebuilt on the "Command Center in green and gold" design system: header with the Launch button, navigation, a work area with the display map and the launch sequence, an inspector for the selected zone, and a footer. Gold marks action and selection only, green means placed, red means failure. The rules are in `docs/design-system.md`.
+- Changed: "view" is now **workspace** everywhere (interface, tray menu, notifications, error texts, manuals). `layouts.json` keeps the key `views`, so existing layouts load unchanged. The default name is "Workspace n", and monitors are called **displays** in the interface.
+- Changed: IBM Plex Sans Condensed and IBM Plex Mono (SIL OFL 1.1, licenses in `assets/fonts`) replace Inter and JetBrains Mono. New colour palette for the dark and the light theme, and drawn icons instead of symbol characters in text.
+- New: command palette on `Ctrl K`: every action can be found by name, with its shortcut beside it. More shortcuts: `Ctrl S` save, `Ctrl Enter` launch, `Esc` abort or close, `Ctrl N` new workspace, `Ctrl D` draw zone, `Ctrl L` event log, `Ctrl ,` settings, `Ctrl 1…9` select workspace.
+- New: the launch sequence is a table (`#`, Application, Display, Delay, Status). Rows can be dragged and set the start order.
+- New: **Abort** stops the search for windows that are still missing; open zones are reported as aborted. Programs are never closed. The footer summarises the last launch (`6 of 6 placed in 5.0 s`) and offers **Retry n failed**.
+- New: event log (**Show event log**) with timestamps for launches, saves, tray, updates, identify and display errors.
+- New: zones on the map can be used from the keyboard: Tab focuses, arrow keys move by 1 %, `Shift` + arrow resizes, `Alt` skips snapping, `Delete` removes with confirmation.
+- New: six zone states on the map: idle, selected, pending, placing, placed and failed. Resize handles sit on all four corners.
+- New: **Displays** page (backend, extension status, displays with resolution and scale) and **Settings** page (appearance, snapping, start at login, layouts path, version).
+- New: the editor honours the system's reduced-motion setting.
+- Changed: the window opens at 1280 × 800 and shrinks to 960 × 600; below 1100 px the inspector appears as an overlay.
+- Note: the changed GNOME extension text ("Workspace n") takes effect only after reinstalling the extension (`scripts/install-gnome-extension.sh`) and logging in again.
+
 ### Windows
 
+- New: Microsoft Store apps such as Notepad, Calculator or Paint appear in the application picker. HerdCtrl starts them through Windows, places the window of the process Windows reports, and recognises a Store app that is already running so its window is reused. Layouts store the Windows app ID (AUMID); existing layouts stay valid. Limits: Windows Terminal from the Store is not listed, Store apps cannot run a program in a terminal, Windows brings the app to the foreground when it starts, **Abort** cannot stop a start Windows is already running, and placement of Calculator and Settings is not yet confirmed.
 - New: HerdCtrl runs on Windows 10 and 11 (x86_64): editor, tray, global hotkeys, launching and placing windows by process ID. The hotkey key is called **Win**; `Ctrl+Alt+…` is recommended because Windows reserves many Win combinations, and the tray reports taken combinations.
 - New: per-user installer `install.ps1` (one `irm | iex` command, no administrator rights) with `-Check`, `-Version`, `-Archive`, `-Reinstall`, `-Uninstall` and `-Purge`, and `herdctrl-update.ps1`, also reachable from the tray menu. It installs to `%LOCALAPPDATA%\Programs\HerdCtrl`, adds a Start menu entry and the user `PATH`, and verifies downloads against `SHA256SUMS`. The executable is not code-signed, so SmartScreen may warn.
 - New: layouts live in `%LOCALAPPDATA%\herdctrl\layouts.json` (`XDG_CONFIG_HOME` takes precedence); **Start at login** uses the `HKCU\...\Run` registry key, which Windows lists under *Settings › Apps › Startup*.
 - New: terminal zones use a classic console (`conhost.exe`) by default, or Alacritty, WezTerm, mintty or ConEmu when installed. Windows Terminal windows are not moved, and on Windows 11 neither are windows of Command Prompt and PowerShell, which open in the Windows Terminal process; use HerdCtrl's default terminal or set the terminal to Windows Console Host in the Windows settings.
-- Known limits: Microsoft Store apps are missing from the application picker (use **Custom command**); windows of programs running as administrator cannot be moved; windows on other virtual desktops and running terminal windows with a script are not reused.
+- Known limits: windows of programs running as administrator cannot be moved; windows on other virtual desktops and running terminal windows with a script are not reused.
 
 ### Installation and updates
 

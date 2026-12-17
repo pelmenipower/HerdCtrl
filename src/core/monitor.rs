@@ -45,7 +45,7 @@ impl Monitor {
     }
 
     pub fn display_name(&self, index: usize) -> String {
-        format!("Monitor {} · {}", index + 1, self.name)
+        format!("Display {} · {}", index + 1, self.name)
     }
 }
 

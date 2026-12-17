@@ -301,7 +301,7 @@ fn autostart_entry(executable: &str) -> String {
     }
     quoted.push('"');
     format!(
-        "[Desktop Entry]\nType=Application\nName=HerdCtrl\nComment=Global hotkeys for HerdCtrl views\nExec={quoted} --tray\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n"
+        "[Desktop Entry]\nType=Application\nName=HerdCtrl\nComment=Global hotkeys for HerdCtrl workspaces\nExec={quoted} --tray\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n"
     )
 }
 

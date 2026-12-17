@@ -18,10 +18,10 @@ pub fn monitors() -> Result<Vec<Monitor>, String> {
         )
     };
     if !ok.as_bool() {
-        return Err("Could not list monitors".into());
+        return Err("Could not list displays".into());
     }
     if found.is_empty() {
-        return Err("No active monitors found".into());
+        return Err("No active displays found".into());
     }
     Ok(found)
 }

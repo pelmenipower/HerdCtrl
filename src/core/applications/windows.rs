@@ -1,5 +1,8 @@
-//! Windows application discovery from Start menu shortcuts (`.lnk`).
-use super::{Application, InstalledApp};
+//! Windows application discovery from Start menu shortcuts (`.lnk`) and packaged apps (Apps folder).
+mod apps_folder;
+
+use super::{Application, InstalledApp, Start};
+use crate::core::icons::IconSource;
 use crate::os::windows::{wide, ComGuard};
 use std::{
     collections::HashSet,
@@ -22,8 +25,13 @@ const NO_TERMINAL: &str =
     "No default terminal is available. Choose a terminal application for this zone.";
 const INFO_LEN: usize = 1024;
 
-/// Blocking (file system, COM on Windows): worker threads only.
+/// Start menu shortcuts and packaged apps, sorted. Blocking (file system, COM): workers only.
 pub fn discover() -> Vec<InstalledApp> {
+    discover_with(true)
+}
+
+/// Like `discover`; `packaged == false` skips the Apps folder.
+pub fn discover_with(packaged: bool) -> Vec<InstalledApp> {
     let programs = |base: &str| {
         std::env::var_os(base)
             .filter(|value| !value.is_empty())
@@ -34,7 +42,17 @@ pub fn discover() -> Vec<InstalledApp> {
         .into_iter()
         .filter_map(programs)
         .collect();
-    discover_in(&roots)
+    let mut apps = discover_in(&roots);
+    if packaged {
+        apps.extend(apps_folder::discover());
+        sort(&mut apps);
+    }
+    apps
+}
+
+/// Sorted by lower-case name, then id.
+fn sort(apps: &mut [InstalledApp]) {
+    apps.sort_by_cached_key(|a| (a.application.name.to_lowercase(), a.application.id.clone()));
 }
 
 /// Shortcuts below `roots` (earlier roots win on the same relative path), sorted like Linux.
@@ -59,7 +77,7 @@ fn discover_in(roots: &[PathBuf]) -> Vec<InstalledApp> {
             }
         }
     }
-    apps.sort_by_cached_key(|a| (a.application.name.to_lowercase(), a.application.id.clone()));
+    sort(&mut apps);
     apps
 }
 
@@ -179,6 +197,8 @@ fn prepare(link: &Path, id: String) -> Option<InstalledApp> {
             .then(|| known_exec_arg(&shortcut.target))
             .flatten(),
         new_window_argv: None,
+        start: Start::Spawn,
+        icon: Some(IconSource::Shell(link.to_string_lossy().into_owned())),
     })
 }
 
@@ -272,6 +292,8 @@ fn synthetic(id: &str, name: &str, program: PathBuf, exec: &[&str]) -> Installed
         is_terminal: true,
         terminal_exec: Some(exec.iter().map(|arg| arg.to_string()).collect()),
         new_window_argv: None,
+        start: Start::Spawn,
+        icon: None,
     }
 }
 
@@ -530,6 +552,24 @@ mod tests {
         let command = conhost.terminal_command("echo a;b").unwrap();
         let args: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();
         assert_eq!(args, [r#"cmd.exe /D /S /C "echo a;b""#]);
+        assert_eq!(conhost.icon, None);
+    }
+
+    #[test]
+    fn links_carry_their_shell_icon() {
+        let _lock = crate::os::windows::icons::SHELL_TEST
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _com = ComGuard::new();
+        let dir = Dir::new("icon");
+        let link = dir.0.join("Demo.lnk");
+        make_link(&link, &exe(), "", "", "");
+        let apps = discover_in(std::slice::from_ref(&dir.0));
+        let path = link.to_string_lossy().into_owned();
+        assert_eq!(apps[0].icon, Some(IconSource::Shell(path.clone())));
+        let icon = crate::os::windows::icons::shell_icon(&path, 48).unwrap();
+        assert!((1..=256).contains(&icon.width()) && (1..=256).contains(&icon.height()));
+        assert!(icon.rgba().as_chunks::<4>().0.iter().any(|p| p[3] > 0));
     }
 
     #[test]

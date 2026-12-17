@@ -11,7 +11,7 @@ pub enum Mode {
     Unknown(String),
 }
 
-pub const USAGE: &str = "Usage: herdctrl [--tray | --version | --help]\n\n  (no option)  Open the layout editor\n  --tray       Run in the background with the global hotkeys and a tray icon\n  --version    Print the version\n  --help       Print this help\n";
+pub const USAGE: &str = "Usage: herdctrl [--tray | --version | --help]\n\n  (no option)  Open the workspace editor\n  --tray       Run in the background with the global hotkeys and a tray icon\n  --version    Print the version\n  --help       Print this help\n";
 
 /// "herdctrl 0.1.0" (from CARGO_PKG_VERSION).
 pub fn version_line() -> String {
@@ -31,7 +31,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Mode {
         "--identify-monitors" => match args.next() {
             Some(data) => (Mode::Identify(data), args.next()),
             None => {
-                return Mode::Unknown("Missing monitor identification data".into());
+                return Mode::Unknown("Missing display identification data".into());
             }
         },
         _ => return Mode::Unknown(format!("Unknown option: {first}")),
@@ -65,7 +65,7 @@ mod tests {
     fn rejects_bad_input() {
         assert_eq!(
             p(&["--identify-monitors"]),
-            Mode::Unknown("Missing monitor identification data".into())
+            Mode::Unknown("Missing display identification data".into())
         );
         assert_eq!(
             p(&["--bogus"]),

@@ -1,25 +1,32 @@
 //! Linux application discovery from freedesktop desktop entries.
-use super::{Application, InstalledApp};
+use super::{Application, InstalledApp, Start};
 use freedesktop_desktop_entry::{DesktopEntry, Iter};
 use std::{collections::HashSet, path::PathBuf};
 
-pub fn discover() -> Vec<InstalledApp> {
-    let mut paths = Vec::new();
-    if let Some(home) = std::env::var_os("XDG_DATA_HOME")
+/// `$XDG_DATA_HOME` (absolute) or `~/.local/share`.
+pub(super) fn data_home() -> Option<PathBuf> {
+    std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-    {
-        paths.push(home.join("applications"));
-    }
+}
+
+/// Absolute `$XDG_DATA_DIRS` entries (default `/usr/local/share:/usr/share`).
+pub(super) fn data_dirs() -> Vec<PathBuf> {
     let dirs = std::env::var_os("XDG_DATA_DIRS")
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    paths.extend(
-        std::env::split_paths(&dirs)
-            .filter(|p| p.is_absolute())
-            .map(|p| p.join("applications")),
-    );
+    std::env::split_paths(&dirs)
+        .filter(|p| p.is_absolute())
+        .collect()
+}
+
+pub fn discover() -> Vec<InstalledApp> {
+    let mut paths = Vec::new();
+    if let Some(home) = data_home() {
+        paths.push(home.join("applications"));
+    }
+    paths.extend(data_dirs().into_iter().map(|p| p.join("applications")));
     let locales = locales();
     let desktops: Vec<_> = std::env::var("XDG_CURRENT_DESKTOP")
         .unwrap_or_default()
@@ -247,12 +254,15 @@ fn prepare(entry: &DesktopEntry, locales: &[String]) -> Result<InstalledApp, Str
         is_terminal,
         terminal_exec,
         new_window_argv,
+        start: Start::Spawn,
+        icon: entry.icon().and_then(super::linux_icons::source),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::icons::IconSource;
     use std::fs;
     fn entry(id: &str, data: &str) -> DesktopEntry {
         DesktopEntry::from_str(
@@ -280,12 +290,27 @@ mod tests {
             ]
         );
         assert_eq!(app.directory, Some(PathBuf::from("/tmp")));
+        assert_eq!(app.icon, Some(IconSource::Theme("icon name".into())));
         assert!(app.matches("name"));
         assert!(prepare(
             &entry("bad", "[Desktop Entry]\nName=Bad\nExec=/bin/echo %Q\n"),
             &[]
         )
         .is_err());
+    }
+
+    #[test]
+    fn png_paths_are_icon_files_and_svg_paths_are_not() {
+        let icon = |line: &str| {
+            let data = format!("[Desktop Entry]\nName=X\nExec=/bin/true\n{line}");
+            prepare(&entry("icon", &data), &[]).unwrap().icon
+        };
+        assert_eq!(
+            icon("Icon=/usr/share/x/app.png\n"),
+            Some(IconSource::File(PathBuf::from("/usr/share/x/app.png")))
+        );
+        assert_eq!(icon("Icon=/usr/share/x/app.svg\n"), None);
+        assert_eq!(icon(""), None);
     }
 
     #[test]
@@ -366,6 +391,8 @@ mod tests {
             is_terminal: terminal,
             terminal_exec: exec.then(|| vec!["-e".into()]),
             new_window_argv: None,
+            start: Start::Spawn,
+            icon: None,
         };
         let apps = vec![
             app("aaa.unusable", true, false),
